@@ -1,91 +1,71 @@
-
 #ifndef I2C_WYF_H
 #define I2C_WYF_H
 
-
-/****************** Include Files ********************/
 #include "xil_types.h"
+#include "xil_io.h"
 #include "xstatus.h"
 
-#define I2C_WYF_S00_AXI_SLV_REG0_OFFSET 0
-#define I2C_WYF_S00_AXI_SLV_REG1_OFFSET 4
-#define I2C_WYF_S00_AXI_SLV_REG2_OFFSET 8
-#define I2C_WYF_S00_AXI_SLV_REG3_OFFSET 12
-#define I2C_WYF_S00_AXI_SLV_REG4_OFFSET 16
-#define I2C_WYF_S00_AXI_SLV_REG5_OFFSET 20
-#define I2C_WYF_S00_AXI_SLV_REG6_OFFSET 24
-#define I2C_WYF_S00_AXI_SLV_REG7_OFFSET 28
-#define I2C_WYF_S00_AXI_SLV_REG8_OFFSET 32
-#define I2C_WYF_S00_AXI_SLV_REG9_OFFSET 36
-#define I2C_WYF_S00_AXI_SLV_REG10_OFFSET 40
-#define I2C_WYF_S00_AXI_SLV_REG11_OFFSET 44
-#define I2C_WYF_S00_AXI_SLV_REG12_OFFSET 48
-#define I2C_WYF_S00_AXI_SLV_REG13_OFFSET 52
-#define I2C_WYF_S00_AXI_SLV_REG14_OFFSET 56
-#define I2C_WYF_S00_AXI_SLV_REG15_OFFSET 60
+#ifdef __cplusplus
+extern "C" {
+#endif
 
+/* Preserve the register names from the original Vivado BSP. */
+#define I2C_WYF_S00_AXI_SLV_REG0_OFFSET 0U
+#define I2C_WYF_S00_AXI_SLV_REG1_OFFSET 4U
+#define I2C_WYF_S00_AXI_SLV_REG2_OFFSET 8U
+#define I2C_WYF_S00_AXI_SLV_REG3_OFFSET 12U
+#define I2C_WYF_S00_AXI_SLV_REG4_OFFSET 16U
+#define I2C_WYF_S00_AXI_SLV_REG5_OFFSET 20U
+#define I2C_WYF_S00_AXI_SLV_REG6_OFFSET 24U
+#define I2C_WYF_S00_AXI_SLV_REG7_OFFSET 28U
+#define I2C_WYF_S00_AXI_SLV_REG8_OFFSET 32U
+#define I2C_WYF_S00_AXI_SLV_REG9_OFFSET 36U
+#define I2C_WYF_S00_AXI_SLV_REG10_OFFSET 40U
+#define I2C_WYF_S00_AXI_SLV_REG11_OFFSET 44U
+#define I2C_WYF_S00_AXI_SLV_REG12_OFFSET 48U
+#define I2C_WYF_S00_AXI_SLV_REG13_OFFSET 52U
+#define I2C_WYF_S00_AXI_SLV_REG14_OFFSET 56U
+#define I2C_WYF_S00_AXI_SLV_REG15_OFFSET 60U
 
-/**************************** Type Definitions *****************************/
-/**
- *
- * Write a value to a I2C_WYF register. A 32 bit write is performed.
- * If the component is implemented in a smaller width, only the least
- * significant data is written.
- *
- * @param   BaseAddress is the base address of the I2C_WYFdevice.
- * @param   RegOffset is the register offset from the base to write to.
- * @param   Data is the data written to the register.
- *
- * @return  None.
- *
- * @note
- * C-style signature:
- * 	void I2C_WYF_mWriteReg(u32 BaseAddress, unsigned RegOffset, u32 Data)
- *
+#define I2C_WYF_ENABLE   I2C_WYF_S00_AXI_SLV_REG0_OFFSET
+#define I2C_WYF_RW       I2C_WYF_S00_AXI_SLV_REG1_OFFSET
+#define I2C_WYF_ADDR     I2C_WYF_S00_AXI_SLV_REG2_OFFSET
+#define I2C_WYF_REG      I2C_WYF_S00_AXI_SLV_REG3_OFFSET
+#define I2C_WYF_TX       I2C_WYF_S00_AXI_SLV_REG4_OFFSET
+#define I2C_WYF_STATUS   I2C_WYF_S00_AXI_SLV_REG5_OFFSET
+#define I2C_WYF_RX       I2C_WYF_S00_AXI_SLV_REG10_OFFSET
+
+#define I2C_WYF_BUSY_MASK        0x01U
+#define I2C_WYF_DONE_MASK        0x02U
+#define I2C_WYF_NACK_MASK        0x04U
+#define I2C_WYF_BUS_TIMEOUT_MASK 0x08U
+
+#define I2C_WYF_mWriteReg(base, offset, data) \
+    Xil_Out32((UINTPTR)(base) + (offset), (u32)(data))
+#define I2C_WYF_mReadReg(base, offset) \
+    Xil_In32((UINTPTR)(base) + (offset))
+
+enum {
+    I2C_WYF_OK = 0,
+    I2C_WYF_INVALID = -1,
+    I2C_WYF_BUSY = -2,
+    I2C_WYF_NACK = -3,
+    I2C_WYF_BUS_TIMEOUT = -4,
+    I2C_WYF_POLL_TIMEOUT = -5
+};
+
+/*
+ * Serialize callers per IP instance. Use the unshifted 7-bit address.
+ * polls limits status reads after launch, not wall time. A software poll
+ * timeout does not abort hardware. Read8 updates *value only on success.
  */
-#define I2C_WYF_mWriteReg(BaseAddress, RegOffset, Data) \
-  	Xil_Out32((BaseAddress) + (RegOffset), (u32)(Data))
+int I2C_WYF_Read8(UINTPTR base, u8 addr7, u8 reg, u8 *value, u32 polls);
+int I2C_WYF_Write8(UINTPTR base, u8 addr7, u8 reg, u8 value, u32 polls);
 
-/**
- *
- * Read a value from a I2C_WYF register. A 32 bit read is performed.
- * If the component is implemented in a smaller width, only the least
- * significant data is read from the register. The most significant data
- * will be read as 0.
- *
- * @param   BaseAddress is the base address of the I2C_WYF device.
- * @param   RegOffset is the register offset from the base to write to.
- *
- * @return  Data is the data from the register.
- *
- * @note
- * C-style signature:
- * 	u32 I2C_WYF_mReadReg(u32 BaseAddress, unsigned RegOffset)
- *
- */
-#define I2C_WYF_mReadReg(BaseAddress, RegOffset) \
-    Xil_In32((BaseAddress) + (RegOffset))
+/* Tests TX register readback only, without starting an I2C transaction. */
+XStatus I2C_WYF_Reg_SelfTest(void *baseaddr_p);
 
-/************************** Function Prototypes ****************************/
-/**
- *
- * Run a self-test on the driver/device. Note this may be a destructive test if
- * resets of the device are performed.
- *
- * If the hardware system is not built correctly, this function may never
- * return to the caller.
- *
- * @param   baseaddr_p is the base address of the I2C_WYF instance to be worked on.
- *
- * @return
- *
- *    - XST_SUCCESS   if all self-test code passed
- *    - XST_FAILURE   if any self-test code failed
- *
- * @note    Caching must be turned off for this function to work.
- * @note    Self test may fail if data memory and device are not on the same bus.
- *
- */
-XStatus I2C_WYF_Reg_SelfTest(void * baseaddr_p);
-
-#endif // I2C_WYF_H
+#ifdef __cplusplus
+}
+#endif
+#endif

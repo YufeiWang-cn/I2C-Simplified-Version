@@ -163,7 +163,8 @@ module i2c_wyf_v1_0_tb;
 		dut.`BD_INST_NAME.master_0.cdn_axi4_lite_master_bfm_inst.set_channel_level_info(1);
 
 		// Create test data vectors
-		S00_AXI_test_data_lite[0] = 32'h0101FFFF;
+		// Readback test only. Keep ENABLE[0] low to avoid issuing an I2C command.
+		S00_AXI_test_data_lite[0] = 32'h0101FFFE;
 		S00_AXI_test_data_lite[1] = 32'habcd0001;
 		S00_AXI_test_data_lite[2] = 32'hdead0011;
 		S00_AXI_test_data_lite[3] = 32'hbeef0011;

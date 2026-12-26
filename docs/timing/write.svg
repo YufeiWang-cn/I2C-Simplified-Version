@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="376" viewBox="0 0 1360 376" role="img" aria-labelledby="title">
+<title id="title">VL53L0X I2C write simulation, SCL and SDA</title>
+<rect width="1360" height="376" rx="18" fill="#0c192b"/>
+<g font-family="Consolas, DejaVu Sans Mono, monospace">
+<text x="32.0" y="45" text-anchor="start" font-size="26" font-weight="700" fill="#e9f2ff">WRITE   /   SYSRANGE_START</text>
+<text x="1324.0" y="44" text-anchor="end" font-size="20" font-weight="500" fill="#a3b8d0">RTL SIM    /    99.84 kHz</text>
+<path d="M32.0 66L1328.0 66" stroke="#263b54" stroke-width="1"/>
+<text x="312.7" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">ADDR + W  0x52</text>
+<path d="M154.5 117L470.8 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M170.8 133L170.8 257" stroke="#20354b" stroke-width="1"/>
+<text x="180.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M211.3 133L211.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="221.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M251.9 133L251.9 257" stroke="#20354b" stroke-width="1"/>
+<text x="262.0" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M292.4 133L292.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="302.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M332.9 133L332.9 257" stroke="#20354b" stroke-width="1"/>
+<text x="343.1" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M373.5 133L373.5 257" stroke="#20354b" stroke-width="1"/>
+<text x="383.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M414.0 133L414.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="424.1" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M454.5 133L454.5 257" stroke="#20354b" stroke-width="1"/>
+<text x="464.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<rect x="474.8" y="119" width="40.5" height="183" rx="5" fill="#362f53"/>
+<text x="505.2" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M495.1 133L495.1 257" stroke="#485174" stroke-width="1"/>
+<text x="505.2" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<text x="677.5" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">REGISTER  0x00</text>
+<path d="M519.3 117L835.6 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M535.6 133L535.6 257" stroke="#20354b" stroke-width="1"/>
+<text x="545.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M576.1 133L576.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="586.3" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M616.7 133L616.7 257" stroke="#20354b" stroke-width="1"/>
+<text x="626.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M657.2 133L657.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="667.3" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M697.8 133L697.8 257" stroke="#20354b" stroke-width="1"/>
+<text x="707.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M738.3 133L738.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="748.4" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M778.8 133L778.8 257" stroke="#20354b" stroke-width="1"/>
+<text x="789.0" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M819.4 133L819.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="829.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<rect x="839.6" y="119" width="40.5" height="183" rx="5" fill="#362f53"/>
+<text x="870.0" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M859.9 133L859.9 257" stroke="#485174" stroke-width="1"/>
+<text x="870.0" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<text x="1042.3" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">DATA  0x01</text>
+<path d="M884.2 117L1200.4 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M900.4 133L900.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="910.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M941.0 133L941.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="951.1" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M981.5 133L981.5 257" stroke="#20354b" stroke-width="1"/>
+<text x="991.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1022.0 133L1022.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="1032.2" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1062.6 133L1062.6 257" stroke="#20354b" stroke-width="1"/>
+<text x="1072.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1103.1 133L1103.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="1113.2" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1143.6 133L1143.6 257" stroke="#20354b" stroke-width="1"/>
+<text x="1153.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1184.2 133L1184.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="1194.3" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<rect x="1204.4" y="119" width="40.5" height="183" rx="5" fill="#362f53"/>
+<text x="1234.8" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M1224.7 133L1224.7 257" stroke="#485174" stroke-width="1"/>
+<text x="1234.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<path d="M130.3 117L130.3 267" stroke="#ffca76" stroke-width="1.5"/>
+<text x="130.3" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#ffca76">S</text>
+<path d="M1285.5 117L1285.5 267" stroke="#ffca76" stroke-width="1.5"/>
+<text x="1285.5" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#ffca76">P</text>
+<text x="31.0" y="167" text-anchor="start" font-size="22" font-weight="700" fill="#8bc5ff">SCL</text>
+<path d="M106 142H150.6V179H170.8V142H191.1V179H211.3V142H231.6V179H251.9V142H272.2V179H292.4V142H312.7V179H332.9V142H353.2V179H373.5V142H393.8V179H414.0V142H434.3V179H454.5V142H474.8V179H495.1V142H515.4V179H535.6V142H555.9V179H576.1V142H596.4V179H616.7V142H637.0V179H657.2V142H677.5V179H697.8V142H718.1V179H738.3V142H758.6V179H778.8V142H799.1V179H819.4V142H839.7V179H859.9V142H880.2V179H900.4V142H920.7V179H941.0V142H961.3V179H981.5V142H1001.8V179H1022.0V142H1042.3V179H1062.6V142H1082.9V179H1103.1V142H1123.4V179H1143.6V142H1163.9V179H1184.2V142H1204.5V179H1224.7V142H1245.0V179H1265.2V142H1320" fill="none" stroke="#8bc5ff" stroke-width="3" stroke-linejoin="round"/>
+<text x="31.0" y="243" text-anchor="start" font-size="22" font-weight="700" fill="#5eead4">SDA</text>
+<path d="M106 218H130.3V255H193.1V218H233.7V255H274.2V218H314.7V255H395.8V218H436.3V255H1166.0V218H1206.5V255H1285.5V218H1320" fill="none" stroke="#5eead4" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="130.3" cy="236.5" r="5" fill="#ffca76"/>
+<circle cx="1285.5" cy="236.5" r="5" fill="#ffca76"/>
+<path d="M32.0 317L1328.0 317" stroke="#263b54" stroke-width="1"/>
+<text x="32.0" y="353" text-anchor="start" font-size="19" font-weight="500" fill="#ffca76">S  START     P  STOP</text>
+<text x="1325.0" y="353" text-anchor="end" font-size="19" font-weight="500" fill="#d1b3ff">A  TARGET ACK</text>
+</g>
+</svg>

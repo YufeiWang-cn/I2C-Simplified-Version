@@ -1,65 +1,43 @@
 `timescale 1ns / 1ps
 
-module top(
-    input        clk,         // 时钟
-	input        rst_n,       // 复位信号，低有效
-	input        en,          // 使能信号
-	
-	input        wr_rd,       // 读写位，0写1读
-	input  [6:0] slave_addr,  // 从机地址
-	input  [7:0] reg_addr,    // 寄存器地址
-	input  [7:0] data_wr,     // 待写入数据
-	output [7:0] data_rd,     // 读取数据
-	
-	output [7:0] state,
-	
-	output       scl,
-	inout        sda
+// Standalone interface. Connect both bidirectional pins to external pull-ups.
+module top #(
+    parameter integer CLK_HZ = 125000000,
+    parameter integer I2C_HZ = 100000
+) (
+    input  wire       clk,
+    input  wire       rst_n,
+    input  wire       en,
+    input  wire       wr_rd,
+    input  wire [6:0] slave_addr,
+    input  wire [7:0] reg_addr,
+    input  wire [7:0] data_wr,
+    output wire [7:0] data_rd,
+    output wire [7:0] state,
+    inout  wire       scl,
+    inout  wire       sda,
+    output wire [3:0] status
 );
+    wire scl_low, sda_low;
+    assign scl = scl_low ? 1'b0 : 1'bz;
+    assign sda = sda_low ? 1'b0 : 1'bz;
 
-wire      clk_div;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] scl_sync, sda_sync;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            scl_sync <= 0;
+            sda_sync <= 0;
+        end else begin
+            scl_sync <= {scl_sync[0], scl};
+            sda_sync <= {sda_sync[0], sda};
+        end
+    end
 
-divider divider_u
-(
-	.clk(clk),
-	.rst_n(rst_n),
-	// .rst(1'b0),
-	.clk_div(clk_div)
-);
-
-i2c_master i2c_master_u
-(
-	.clk(clk_div),
-	.rst_n(rst_n),
-	//.rst(1'b0),
-	.en(en),
-	//.en(1'b1),
-	.wr_rd(wr_rd),
-	//.wr_rd(1'b0),
-	.slave_addr(slave_addr),
-	//.slave_addr(7'h29),
-	.reg_addr(reg_addr),
-	//.reg_addr(8'h5E),
-	.data_wr(data_wr),
-	//.data_wr(8'b11100001),
-	.data_rd(data_rd),
-	
-	.state(state),
-	
-	.scl(scl),
-	.sda(sda)
-);
-
-
-//ila_0 your_instance_name (
-//	.clk(clk), // input wire clk
-
-
-//	.probe0(scl), // input wire [0:0]  probe0  
-//	.probe1(sda), // input wire [0:0]  probe1
-//    .probe2(state), // input wire [7:0]  probe2 
-//    .probe3(data_rd) // input wire [7:0]  probe3
-//);
-
-
+    i2c_master #(.CLK_HZ(CLK_HZ), .I2C_HZ(I2C_HZ)) i2c_master_u (
+        .clk(clk), .rst_n(rst_n), .en(en), .wr_rd(wr_rd),
+        .slave_addr(slave_addr), .reg_addr(reg_addr), .data_wr(data_wr),
+        .data_rd(data_rd), .state(state), .status(status),
+        .scl_in(scl_sync[1]), .sda_in(sda_sync[1]),
+        .scl_low(scl_low), .sda_low(sda_low)
+    );
 endmodule

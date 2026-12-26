@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="376" viewBox="0 0 1360 376" role="img" aria-labelledby="title">
+<title id="title">VL53L0X I2C read simulation, SCL and SDA</title>
+<rect width="1360" height="376" rx="18" fill="#0c192b"/>
+<g font-family="Consolas, DejaVu Sans Mono, monospace">
+<text x="32.0" y="45" text-anchor="start" font-size="26" font-weight="700" fill="#e9f2ff">READ   /   MODEL_ID</text>
+<text x="1324.0" y="44" text-anchor="end" font-size="20" font-weight="500" fill="#a3b8d0">RTL SIM    /    99.84 kHz</text>
+<path d="M32.0 66L1328.0 66" stroke="#263b54" stroke-width="1"/>
+<text x="259.0" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">ADDR + W  0x52</text>
+<path d="M143.0 117L375.1 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M154.0 133L154.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="161.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M184.0 133L184.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="191.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M214.0 133L214.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="221.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M244.0 133L244.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="251.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M274.0 133L274.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="281.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M304.0 133L304.0 257" stroke="#20354b" stroke-width="1"/>
+<text x="311.5" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M334.1 133L334.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="341.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M364.1 133L364.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="371.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<rect x="379.1" y="119" width="30.0" height="183" rx="5" fill="#362f53"/>
+<text x="401.6" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M394.1 133L394.1 257" stroke="#485174" stroke-width="1"/>
+<text x="401.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<text x="529.1" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">REGISTER  0xC0</text>
+<path d="M413.1 117L645.2 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M424.1 133L424.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="431.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M454.1 133L454.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="461.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M484.1 133L484.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="491.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M514.1 133L514.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="521.6" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M544.1 133L544.1 257" stroke="#20354b" stroke-width="1"/>
+<text x="551.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M574.2 133L574.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="581.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M604.2 133L604.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="611.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M634.2 133L634.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="641.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<rect x="649.2" y="119" width="30.0" height="183" rx="5" fill="#362f53"/>
+<text x="671.7" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M664.2 133L664.2 257" stroke="#485174" stroke-width="1"/>
+<text x="671.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<text x="844.3" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#8bc5ff">ADDR + R  0x53</text>
+<path d="M728.2 117L960.3 117" stroke="#8bc5ff" stroke-width="3"/>
+<path d="M739.2 133L739.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="746.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M769.2 133L769.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="776.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M799.2 133L799.2 257" stroke="#20354b" stroke-width="1"/>
+<text x="806.7" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M829.3 133L829.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="836.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M859.3 133L859.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="866.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M889.3 133L889.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="896.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M919.3 133L919.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="926.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M949.3 133L949.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="956.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<rect x="964.3" y="119" width="30.0" height="183" rx="5" fill="#362f53"/>
+<text x="986.8" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">A</text>
+<path d="M979.3 133L979.3 257" stroke="#485174" stroke-width="1"/>
+<text x="986.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">0</text>
+<text x="1114.4" y="103" text-anchor="middle" font-size="20" font-weight="700" fill="#5eead4">MODEL ID  0xEE</text>
+<path d="M998.3 117L1230.4 117" stroke="#5eead4" stroke-width="3"/>
+<path d="M1009.3 133L1009.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="1016.8" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1039.3 133L1039.3 257" stroke="#20354b" stroke-width="1"/>
+<text x="1046.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1069.4 133L1069.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1076.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1099.4 133L1099.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1106.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<path d="M1129.4 133L1129.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1136.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1159.4 133L1159.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1166.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1189.4 133L1189.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1196.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">1</text>
+<path d="M1219.4 133L1219.4 257" stroke="#20354b" stroke-width="1"/>
+<text x="1226.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#e9f2ff">0</text>
+<rect x="1234.4" y="119" width="30.0" height="183" rx="5" fill="#362f53"/>
+<text x="1256.9" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#d1b3ff">N</text>
+<path d="M1249.4 133L1249.4 257" stroke="#485174" stroke-width="1"/>
+<text x="1256.9" y="292" text-anchor="middle" font-size="19" font-weight="700" fill="#d1b3ff">1</text>
+<path d="M124.0 117L124.0 267" stroke="#ffca76" stroke-width="1.5"/>
+<text x="124.0" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#ffca76">S</text>
+<path d="M709.2 117L709.2 267" stroke="#ffca76" stroke-width="1.5"/>
+<text x="709.2" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#ffca76">Sr</text>
+<path d="M1294.5 117L1294.5 267" stroke="#ffca76" stroke-width="1.5"/>
+<text x="1294.5" y="103" text-anchor="middle" font-size="21" font-weight="700" fill="#ffca76">P</text>
+<text x="31.0" y="167" text-anchor="start" font-size="22" font-weight="700" fill="#8bc5ff">SCL</text>
+<path d="M106 142H139.0V179H154.0V142H169.0V179H184.0V142H199.0V179H214.0V142H229.0V179H244.0V142H259.0V179H274.0V142H289.1V179H304.0V142H319.1V179H334.1V142H349.1V179H364.1V142H379.1V179H394.1V142H409.1V179H424.1V142H439.1V179H454.1V142H469.1V179H484.1V142H499.2V179H514.1V142H529.2V179H544.1V142H559.2V179H574.2V142H589.2V179H604.2V142H619.2V179H634.2V142H649.2V179H664.2V142H679.2V179H694.2V142H724.2V179H739.2V142H754.2V179H769.2V142H784.3V179H799.2V142H814.3V179H829.3V142H844.3V179H859.3V142H874.3V179H889.3V142H904.3V179H919.3V142H934.3V179H949.3V142H964.3V179H979.3V142H994.4V179H1009.3V142H1024.4V179H1039.3V142H1054.4V179H1069.4V142H1084.4V179H1099.4V142H1114.4V179H1129.4V142H1144.4V179H1159.4V142H1174.4V179H1189.4V142H1204.4V179H1219.4V142H1234.5V179H1249.4V142H1264.5V179H1279.5V142H1320" fill="none" stroke="#8bc5ff" stroke-width="3" stroke-linejoin="round"/>
+<text x="31.0" y="243" text-anchor="start" font-size="22" font-weight="700" fill="#5eead4">SDA</text>
+<path d="M106 218H124.0V255H170.5V218H200.5V255H230.5V218H260.6V255H320.6V218H350.6V255H412.1V218H470.7V255H682.2V218H709.2V255H755.8V218H785.8V255H815.8V218H845.8V255H905.8V218H965.8V255H997.3V218H1085.9V255H1115.9V218H1205.9V255H1236.0V218H1266.0V255H1294.5V218H1320" fill="none" stroke="#5eead4" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="124.0" cy="236.5" r="5" fill="#ffca76"/>
+<circle cx="709.2" cy="236.5" r="5" fill="#ffca76"/>
+<circle cx="1294.5" cy="236.5" r="5" fill="#ffca76"/>
+<path d="M32.0 317L1328.0 317" stroke="#263b54" stroke-width="1"/>
+<text x="32.0" y="353" text-anchor="start" font-size="19" font-weight="500" fill="#ffca76">S  START     Sr  RESTART     P  STOP</text>
+<text x="1325.0" y="353" text-anchor="end" font-size="19" font-weight="500" fill="#d1b3ff">A  TARGET ACK     N  MASTER NACK</text>
+</g>
+</svg>
