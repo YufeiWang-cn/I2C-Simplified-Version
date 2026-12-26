@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.2
+# FPGA I²C Master · VL53L0X ranging v2.0.3
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.2)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.3)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,9 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**What changed in v2.0.2**  Offset calibration rounds to 250 µm register steps. After five consecutive invalid readings, the next valid sample starts a new filter history for that channel. CSV exports retain sensor faults even when startup fails before the first sample. The Vivado build script checks clock coverage and constrained setup and hold paths before exporting the XSA.
+**What changed in v2.0.3**  The standalone RTL now rejects bursts that run past register `0xFF`. Grey-target calibration preserves fractional SPAD counts and checks the compensation rate before writing it. Sensor status stays live while the chart is paused.
 
-**Upgrading from v2.0.1**  Update the ST sources and rebuild the sensor library and application together. The `VL53L0X_Context` layout has changed. Replace the entire [monitor directory](tools/monitor). Existing bitstreams and XSAs can be reused with the same hardware configuration. If upgrading from v2.0, regenerate the IP outputs, bitstream and XSA and update the Vitis platform to include the bus recovery fix. See the [migration guide](docs/migration.md).
+**Upgrading from v2.0.2**  The IP remains at `2.0` with packaging revision `3`. Rebuild the bitstream from the new RTL to include the range check. In Vivado, refresh the IP catalog, regenerate IP outputs and export a new XSA. Update the Vitis platform, replace the sensor library and ST core, then clean and rebuild the application. Replace the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -57,7 +57,7 @@ The [ST platform layer](software/lib/vl53l0x/vl53l0x_platform.c) reads the resul
 
 The block uses 135 SCL data/ACK pulses instead of 432 for twelve independent reads. This is a 68.75% reduction in pulses for that block alone. The sensor still needs its own measurement time. See the [VL53L0X data sheet](https://www.st.com/resource/en/datasheet/vl53l0x.pdf#page=17).
 
-Use `I2C_WYF_Recover` only on a bus you own. An idle bus completes without pulses. When SDA is stuck low, the controller leaves SDA released for nine full recovery clocks. If SDA is high on the ninth clock, it generates a separate STOP and checks for bus idle. If SDA stays low it reports a line error. If SCL stays low the watchdog times out. See [UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19).
+Use `I2C_WYF_Recover` only on a bus you own. An idle bus completes without pulses. When SDA is stuck low, the controller leaves SDA released for nine full recovery clocks. If SDA is high on the ninth clock, it generates a separate STOP and checks for bus idle. If SDA stays low it reports a line error. If SCL stays low the watchdog times out. See [UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19). [NXP China also hosts UM10204 §3.1.16](https://www.nxp.com.cn/docs/en/user-guide/UM10204.pdf#page=19).
 
 ![A mid-read reset during 0x40 followed by nine recovery clocks and a separate STOP](docs/timing/clear.svg)
 
@@ -76,7 +76,7 @@ Power down first. The diagram applies **only to breakouts rated for 3.3 V VIN an
 
 - Connect a compatible VIN to 3V3 and share GND. Each bus needs separate SCL and SDA pull-ups. Check for onboard resistors and level shifters. Never drive a PL pin from a 5 V pull-up. Keep XSHUT high at the sensor's allowed logic level. GPIO1 is unused.
 - Use the Arduino digital pins above. Keep the two `0x29` modules on separate buses. See the [PYNQ-Z1 pin map](https://github.com/Xilinx/PYNQ/blob/v3.0.1/boards/Pynq-Z1/base/vivado/constraints/base.xdc#L96-L103).
-- For JTAG boot, set JP4 to JTAG, leave JP2 open and select JP5 for the actual power source. Connect a data cable to J14 for JTAG and UART. See the [board manual](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=7).
+- For JTAG boot, set JP4 to JTAG, leave JP2 open and select JP5 for the actual power source. Connect a data cable to J14 for JTAG and UART. See the [jumper diagram](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=7), [cascaded JTAG instructions](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=8) and [USB UART bridge](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=9).
 
 ## Build in Vivado
 
@@ -123,21 +123,23 @@ Use a fresh sensor reset for each program restart. After changing hardware, expo
 python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 ```
 
-Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing the display keeps capture running. **导出 CSV** saves up to 5,000 samples per channel in acquisition order. Export before starting a new session.
+Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing freezes the chart, counters and readings. Acquisition and [live status messages](docs/figures/monitor-paused.png) continue. A fault or restart immediately clears the old distance fields. Resume the display to refresh them. **导出 CSV** saves up to 5,000 samples per channel in acquisition order. Export before starting a new session.
 
-Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart.
+Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart. A duplicate base address or invalid filter configuration only reports a stage, leaving `rc` and `st` blank. An invalid line with status zero is excluded from the samples and CSV.
 
 A new serial session selects the first channel that sends a sample. Clearing or reconnecting immediately resets the counters and distance fields. Clearing the log also discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
 
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
-Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid readings leave gaps. Five consecutive invalid readings clear only that sensor’s filter history. The next valid reading starts a fresh estimate.
+Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). The macro accepts integer expressions such as `50+50`. Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid readings leave gaps. Five consecutive invalid readings clear only that sensor’s filter history. The next valid reading starts a fresh estimate.
 
 The application checks the IP version and model ID, runs DataInit and StaticInit, manages or restores reference SPADs, then performs VHV and phase calibration. Only the initial ID probe can trigger a single recovery attempt on hardware timeout or line error. A failed sensor is taken out of the loop while the other can keep running.
 
 Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). A misspelled `WYF_MODE` now fails at compile time.
 
 For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Offsets are rounded to the nearest 250 µm register step, with ties away from zero. Optical accuracy must be measured separately. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. The project requires at least 40 of 50 shots to be valid and within ±20 mm of the valid median. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
+
+Grey-target calibration averages the effective SPAD counts in Q8.8 and rounds once. The new `xtalk_q16` rate must be in `8..524287` before it can be written to the Q3.13 register. Zero is reserved for disabling compensation in a saved profile. See the [ST API product brief](https://www.st.com/resource/en/data_brief/stsw-img005.pdf).
 
 ## Register reference
 
@@ -156,6 +158,8 @@ All offsets are in bytes. Use aligned 32-bit MMIO and serialize access per IP un
 | `0x28`, `0x2C` | R | First received byte and VERSION (`0x00020000`) |
 | `0x40–0x4C`, `0x50–0x5C` | R/W, R | TX and RX banks. The first byte is in bits 7:0 of the first word |
 
-Wait for idle, write ENABLE=0, set parameters and payload, then write ENABLE=1. Check DONE and all error flags before reading. A failed transfer preserves the last successful RX bank. A pending interrupt can indicate success or failure. A software poll timeout leaves the hardware running. Avoid automatic write retries, as the target may have accepted a prefix. Consult [the driver API](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) for polling, asynchronous calls and errors.
+Wait for idle, write ENABLE=0, set parameters and payload, then write ENABLE=1. Check DONE and all error flags before reading. A failed transfer preserves the last successful RX bank. A pending interrupt can indicate success or failure. A software poll timeout leaves the hardware running. Avoid automatic write retries, as the target may have accepted a prefix. Consult [the driver API](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) for polling, asynchronous calls and errors. The [AXI wrapper](hardware/ip/i2c_wyf/rtl/axi/i2c_wyf_v2_0_S00_AXI.v) generates `irq` when an unacknowledged DONE event is pending and interrupts are enabled.
 
 For standalone RTL, compile [i2c_burst_top.v](hardware/ip/i2c_wyf/rtl/i2c_burst_top.v) with `divider.v` and `i2c_master.v` from the same directory. The optional [top.v](hardware/ip/i2c_wyf/rtl/top.v) wrapper keeps its single-byte interface and merges line errors and bus timeouts into bit 3. Both pins require pull-ups. Multi-controller arbitration is outside this design.
+
+Use `1 ≤ length ≤ 16` and `reg_addr + length ≤ 256`. A 16-byte burst from `0xF0` is legal. A two-byte burst from `0xFF` never starts on the bus. Standalone RTL reports `DONE | LINE_ERROR` (`0x12`) at acceptance, stays idle and preserves RX. An AXI start write returns `SLVERR` and the C driver rejects the request with `I2C_WYF_INVALID`. Bus clear ignores the register address and length.

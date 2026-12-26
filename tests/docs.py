@@ -130,9 +130,20 @@ def main():
         assert path.as_posix() in zh or path.name == "history.svg", path
     for name in ("write", "read", "burst", "clear"):
         assert "docs/timing/" + name + ".svg" in en, name
-    for doc in (zh, en, gallery):
-        assert "figures/monitor.png" in doc
-        assert "figures/monitor-fault.png" in doc
+    # The release title, download links, hardware diagram and monitor carry
+    # the project version. The IP version in component.xml is independent.
+    version, = re.findall(r"v\d+\.\d+\.\d+$", zh.splitlines()[0])
+    for guide in (en, read("docs/calibration.md"), read("docs/verification.md")):
+        assert guide.splitlines()[0].endswith(" " + version), guide.splitlines()[0]
+    for doc in (zh, en):
+        assert f"]({REPO}/releases/tag/{version})" in doc
+    for asset in (Path("docs/figures/core.svg"), MONITOR / "index.html"):
+        assert version + "<" in read(asset), asset
+    for name in ("monitor", "monitor-fault", "monitor-paused"):
+        path = Path(f"docs/figures/{name}.png")
+        assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
+        for doc in (zh, en, gallery):
+            assert f"figures/{name}.png" in doc, path
     uart = "sensor,raw_mm,filtered_mm"
     for doc in (zh, en, read(RANGING / "main.c"), read("docs/figures/serial.svg")):
         assert uart in doc

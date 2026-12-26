@@ -31,7 +31,7 @@ function updateNote() {
     else if (source === "live" && last) {
         note.textContent = last.raw === null
             ? `传感器 ${id} 样本无效 · RangeStatus=${last.status}`
-            : `传感器 ${id} 正在采样。`;
+            : `传感器 ${id} 正在采样${paused ? "，数值与曲线已暂停刷新" : ""}。`;
     }
     else if (messages.length) note.textContent = messages[messages.length - 1];
 }
@@ -70,6 +70,9 @@ function accept(line) {
     if (sensorStates[sample.id]) setSensorState(sample.id, null);
     sequence = sample.seq;
     if (sample.raw === null) log(line);
+    // Events update the note immediately via log(). Valid samples must also
+    // clear stale alerts while the chart and statistics remain frozen.
+    else if (paused && sample.id === Number($("channel").value)) updateNote();
     schedule();
 }
 
@@ -102,7 +105,8 @@ function pause(value) {
     $("freeze").setAttribute("aria-pressed", String(paused));
     // Reset and channel changes must replace the previous readings before
     // a ready/failure message can arrive, even between animation frames.
-    if (!paused) render();
+    if (paused) updateNote();
+    else render();
 }
 
 function reset() {

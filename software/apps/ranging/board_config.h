@@ -62,7 +62,7 @@ enum { WYF_SELECTED_MODE = WYF_MODE };
 #error "Invalid white target distance"
 #endif
 #elif WYF_MODE == WYF_RANGE
-#if WYF_SAMPLE_GAP_MS < 0 || WYF_SAMPLE_GAP_MS > 4294967
+#if (WYF_SAMPLE_GAP_MS) < 0 || (WYF_SAMPLE_GAP_MS) > 4294967
 #error "WYF_SAMPLE_GAP_MS does not fit a 32-bit microsecond delay"
 #endif
 #if WYF_FILTER_WINDOW < 1 || WYF_FILTER_WINDOW > 15

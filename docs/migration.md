@@ -1,5 +1,16 @@
 # 工程迁移
 
+## 从 v2.0.2 升级到 v2.0.3
+
+**接口兼容性**　IP 仍为 `xilinx.com:user:i2c_wyf:2.0`，封装的 `coreRevision` 为 3。AXI 寄存器、驱动接口、`WYF_PROFILE` 和串口格式不变。`VERSION=0x00020000` 只能区分接口版本。
+
+1. **独立 RTL**　替换 [RTL 源文件](../hardware/ip/i2c_wyf/rtl)，重新综合、实现并生成比特流。以前可能跨过 `0xFF` 的访问现在立即返回 `0x12`。确认上层请求满足 [8 位寄存器边界](../README.md#硬件结构)，按目标器件的寄存器规则拆分访问。
+2. **Vivado IP**　刷新 IP Catalog，检查 [component.xml](../hardware/ip/i2c_wyf/component.xml) 的封装修订号。重新生成 IP 输出、比特流和 XSA，在 Vitis 更新硬件描述。AXI 封装原本就有跨界保护。若只更新固件和监视器，原 v2.0.2 硬件可继续使用，但其中的独立核心不含本次 RTL 修改。
+3. **Vitis**　同时更新[应用](../software/apps/ranging)、[传感器库](../software/lib/vl53l0x)及 [ST 核心](../third_party/vl53l0x)。保留本机的配置和逐颗校准参数，清理并重编整个应用。已有灰靶系数不会自动重算。要采用新算法，请在原装配条件下按[灰靶步骤](calibration.md#3-最终盖板的串扰校准)重新标定，并保存新参数。
+4. **浏览器**　先导出记录，替换整个 [tools/monitor](../tools/monitor) 后刷新页面。页眉应显示 `v2.0.3`。暂停时状态提示保持实时更新，距离和曲线在恢复显示后刷新。
+
+下方各节记录旧版本之间的差异。从更早版本升级时，也要检查对应的配置、目录和重编译要求。
+
 ## 从 v2.0.1 升级到 v2.0.2
 
 1. **Vitis**　更新[传感器库](../software/lib/vl53l0x)和 [ST 核心](../third_party/vl53l0x)，保留本机的基地址和逐颗校准参数。`VL53L0X_Context` 增加了连续无效计数，清理并重编库和应用。原有 `WYF_PROFILE` 格式不变。若要重新计算偏移，请按[白靶校准步骤](calibration.md#2-白靶偏移校准)操作，装有盖板时再校准串扰。

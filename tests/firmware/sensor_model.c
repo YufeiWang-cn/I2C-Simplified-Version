@@ -91,6 +91,7 @@ static void start_measurement(SensorModel *s)
 {
     uint8_t *r = s->regs[0];
     uint16_t distance = s->distance_mm;
+    uint16_t spads_q8 = 32U << 8;
     int invalid = s->invalid;
     s->start_polls = 0;
     r[0] = 0;
@@ -119,8 +120,11 @@ static void start_measurement(SensorModel *s)
         break;
     }
     default:
-        if (s->starts < s->sample_count)
+        if (s->starts < s->sample_count) {
             distance = s->samples[s->starts];
+            if (s->sample_spads_q8)
+                spads_q8 = s->sample_spads_q8[s->starts];
+        }
         if (s->apply_offset)
             distance = apply_offset(distance, r);
         ++s->starts;
@@ -129,7 +133,7 @@ static void start_measurement(SensorModel *s)
         break;
     }
     r[0x14] = (invalid ? 4 : 11) << 3; /* Signal fail or range complete */
-    put16(&r[0x16], 32U << 8);  /* Effective SPAD count, Q8.8 */
+    put16(&r[0x16], spads_q8);
     put16(&r[0x1a], s->signal);   /* Return signal, Q9.7 MCPS */
     put16(&r[0x1c], s->ambient);  /* Ambient signal, Q9.7 MCPS */
     put16(&r[0x1e], distance);
@@ -217,6 +221,8 @@ int I2C_WYF_Write(UINTPTR base, u8 addr7, u8 reg, const u8 *data, u32 count, u32
     int rc = transaction(s, addr7, reg, count, polls);
     if (rc)
         return rc;
+    if (s->page == 0 && reg == 0x20 && count == 2 && (data[0] || data[1]))
+        ++s->nonzero_xtalk_writes;
     for (u32 i = 0; i < count; ++i) {
         rc = write_byte(s, (u8)(reg + i), data[i]);
         if (rc)

@@ -69,7 +69,8 @@ module burst_tb #(
         end
     endtask
 
-    task automatic launch(input bit rd, input [4:0] n, input bit clear);
+    task automatic launch(input bit rd, input [4:0] n, input bit clear,
+                          input [7:0] first = 8'h14);
         @(negedge clk);
         starts = 0;
         stops = 0;
@@ -80,7 +81,7 @@ module burst_tb #(
         recover = clear;
         wr_rd = rd;
         slave_addr = 7'h29;
-        reg_addr = 8'h14;
+        reg_addr = first;
         data_wr = PATTERN;
         length = n;
         @(negedge clk);
@@ -91,8 +92,11 @@ module burst_tb #(
         reg_addr = 'x;
         data_wr = 'x;
         length = 'x;
-        if ((clear || (n >= 1 && n <= 16)) && status !== 1)
-            $fatal(1, "Missing BUSY");
+        if (clear || (n >= 1 && n <= 16 && n <= 256 - first)) begin
+            if (status !== 1) $fatal(1, "Missing BUSY");
+        end else if (status !== LINE_ERROR || state !== 0)
+            $fatal(1, "Invalid command not rejected at launch: rd=%b reg=%h len=%0d status=%h",
+                   rd, first, n, status);
     endtask
 
     task automatic finish_check(input [4:0] result, input [127:0] value);
@@ -108,13 +112,13 @@ module burst_tb #(
         if ({scl,sda} !== 2'b11 || $time - stopped < MIN_LOW_NS) $fatal(1, "tBUF");
     endtask
 
-    task automatic header(input bit rd, input [4:0] n);
-        launch(rd, n, 0);
+    task automatic header(input bit rd, input [4:0] n, input [7:0] first = 8'h14);
+        launch(rd, n, 0, first);
         @(negedge sda);
         if (!scl) $fatal(1, "Missing START");
         @(negedge scl);
         expect_byte(8'h52, 1);
-        expect_byte(8'h14, 1);
+        expect_byte(first, 1);
         if (rd) begin
             @(posedge scl);
             if (!sda) $fatal(1, "SDA not released before Sr");
@@ -125,16 +129,16 @@ module burst_tb #(
         end
     endtask
 
-    task automatic write_block(input integer n, input integer fail_at);
-        header(0, n);
+    task automatic write_block(input integer n, input integer fail_at, input [7:0] first = 8'h14);
+        header(0, n, first);
         for (integer b = 0; b < (fail_at ? fail_at : n); b = b + 1)
             expect_byte(PATTERN[8*b +: 8], b+1 != fail_at);
         finish_check(fail_at ? NACK : DONE, old_rx);
         check_frame(2 + (fail_at ? fail_at : n), 1);
     endtask
 
-    task automatic read_block(input integer n, input [127:0] payload);
-        header(1, n);
+    task automatic read_block(input integer n, input [127:0] payload, input [7:0] first = 8'h14);
+        header(1, n, first);
         for (integer b = 0; b < n; b = b + 1)
             reply_byte(payload[8*b +: 8], b+1 < n);
         finish_check(DONE, payload);
@@ -270,7 +274,22 @@ module burst_tb #(
         interrupted_read(8'h1f, 7, 0);
         interrupted_read(8'haa, 6, 0);
         interrupted_read(8'hfe, 0, 0);
-        read_block(1, 8'hee);
+        // The last byte may be 0xff. Reject all wrapping address/length
+        // combinations for reads and writes without changing the last good RX.
+        read_block(1, 8'hee, 8'hff);
+        write_block(1, 0, 8'hff);
+        read_block(16, PATTERN, 8'hf0);
+        write_block(16, 0, 8'hf0);
+        for (integer n = 2; n <= 16; n = n + 1) begin
+            for (integer first = 257 - n; first <= 255; first = first + 1) begin
+                for (integer rd = 0; rd <= 1; rd = rd + 1) begin
+                    launch(rd, n, 0, first);
+                    finish_check(LINE_ERROR, PATTERN);
+                    if (starts || stops || rises || falls || {scl, sda} !== 2'b11)
+                        $fatal(1, "Wrapping command accessed bus");
+                end
+            end
+        end
 
         launch(1, 0, 1);
         finish_check(DONE, old_rx);
@@ -278,7 +297,7 @@ module burst_tb #(
 
         // A stretched recovery clock counts only when the line really rises.
         pull_data = 1;
-        launch(0, 1, 1);
+        launch(0, 2, 1, 8'hff); // Bus clear ignores a wrapping address.
         repeat (5) @(negedge scl);
         stretch = 1;
         #17000;
@@ -310,7 +329,7 @@ module burst_tb #(
         finish_check(TIMEOUT, old_rx);
         if (rises || falls || !sda) $fatal(1, "Clear with SCL stuck");
         stretch = 0;
-        $display("PASS burst_tb: CLK=%0d I2C=%0d burst, atomicity, faults, clear",
+        $display("PASS burst_tb: CLK=%0d I2C=%0d burst, bounds, atomicity, faults, clear",
                  CLK_HZ, I2C_HZ);
         $finish;
     end

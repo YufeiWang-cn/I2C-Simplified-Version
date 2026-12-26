@@ -13,6 +13,10 @@ assert.deepEqual(rows, [
 for (const line of ["", "2,1,1", "1,23", "0,65536,1", "0,1,=A2", "sensor,raw_mm,filtered_mm"])
     assert.equal(parseFrame(line),null);
 assert.equal(parseFrame("Invalid range, RangeStatus=-1").status,-1);
+for (const prefix of ["sensor=0 invalid ", "sensor=1 invalid ", "Invalid range, "]) {
+    for (const zero of ["0", "-0", "000"])
+        assert.equal(parseFrame(prefix + "RangeStatus=" + zero), null);
+}
 assert.equal(toCsv([{...rows[2],seq:10}]),"sequence,sensor,raw_mm,filtered_mm,range_status\r\n10,1,,,2\r\n");
 
 assert.deepEqual(parseFrame("sensor=0 failed at measure (rc=-11, ST=-1). Check setup and reset."),

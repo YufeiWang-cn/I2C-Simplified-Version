@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.2
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.3
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.2 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.2)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.3 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.3)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,16 +36,17 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-### v2.0.2 更新要点
+### v2.0.3 更新要点
 
-白靶偏移按 250 µm 寄存器步长舍入。某路连续 5 次测距无效后，下一次有效读数会重建该路的滤波历史。监视器导出的 CSV 可保留故障和恢复记录，即使初始化失败、尚未采到距离也能导出。
+独立 Verilog 入口现在会拦截跨过 `0xFF` 的读写。灰靶校准在计算均值前保留有效 SPAD 数的小数位，补偿值通过量程检查后才会写入。监视器暂停显示时仍会更新传感器状态。
 
-| 升级起点 | 需要做什么 |
+| 使用方式 | 从 v2.0.2 升级 |
 | --- | --- |
-| `v2.0.1` | 更新传感器库和 ST 核心，清理并重编库与应用。更新整个 [tools/monitor](tools/monitor)。沿用原硬件配置时可继续使用现有比特流和 XSA |
-| `v2.0` | 还需重新生成 IP 输出、比特流和 XSA，更新 Vitis 平台，才能用上[总线清除修复](#sda-被拉低时如何恢复) |
+| 独立 RTL | 替换 [RTL 源码](hardware/ip/i2c_wyf/rtl)并重新综合、实现和生成比特流。跨界访问以 `0x12` 结束，详见[接口边界](#硬件结构) |
+| Vivado + Vitis | 刷新 IP 目录，重新生成 IP 输出、比特流和 XSA，更新平台。同步替换传感器库及 ST 核心，清理并重编应用 |
+| 串口监视器 | 导出需要保留的记录，替换整个 [tools/monitor](tools/monitor) 并刷新页面。串口格式和 CSV 列定义不变 |
 
-IP 仍为 `2.0`。本次 `VL53L0X_Context` 增加了连续无效计数，请勿混用旧版库与新版头文件。详见[迁移指南](docs/migration.md)和[从校准到 CSV 的回归结果](docs/verification.md#从校准参数到故障记录)。
+IP 保持 `2.0`，封装修订号升至 `3`，寄存器映射和 `WYF_PROFILE` 格式不变。使用旧版参数时请核对传感器与装配条件。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#从校准参数到故障记录)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -64,7 +65,7 @@ Windows 安装相同工具并加入 PATH 后，可运行 `py -3 tests/run.py`。
 | 测试 | 检查内容 |
 | --- | --- |
 | [总线仿真](tests/hardware/i2c_tb.sv) | 模拟从机逐位检查地址和数据，在 10、75、100、125 MHz 下覆盖 ACK、各阶段拒答、重复起始、时钟拉伸、总线卡低、复位与恢复 |
-| [连续收发](tests/hardware/burst_tb.sv) | 100 / 400 kHz、逐字节应答、中途复位、首次清除、卡低退出与接收数据保护 |
+| [连续收发](tests/hardware/burst_tb.sv) | 100 / 400 kHz、240 种跨界读写、合法边界、逐字节应答、中途复位、首次清除、卡低退出与接收数据保护 |
 | [AXI 仿真](tests/hardware/axi_tb.sv) | 写地址与数据先后到达、字节使能、响应反压，越界与非对齐、收发窗口、完成中断与恢复 |
 | [AXI 驱动](tests/firmware/test_driver.c) 与 [ST 平台层](tests/firmware/test_platform.c) | 检查寄存器访问、大端字节序、边界及首个总线错误 |
 | [VL53L0X 集成测试](tests/firmware/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/firmware/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、异常 NVM 与时序编码、无效样本和逐事务故障注入 |
@@ -113,7 +114,7 @@ yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和
 
 - **S / Sr**　SCL 为高时，SDA 从高变低。两次起始之间没有 STOP，就构成重复起始。
 - **A / N**　发送方在第 9 拍释放 SDA。接收方拉低代表 ACK，保持高代表 NACK。若地址、索引或写数据被从机拒绝，主机会尝试发 STOP 并报告错误。
-- **P**　SCL 为高时，SDA 从低变高。普通数据位只在 SCL 低时切换，高电平期间保持稳定。详见 [NXP UM10204 §3.1 与表 11](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)。
+- **P**　SCL 为高时，SDA 从低变高。普通数据位只在 SCL 低时切换，高电平期间保持稳定。详见 [NXP UM10204 §3.1 与表 11](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)（[NXP 中国站](https://www.nxp.com.cn/docs/en/user-guide/UM10204.pdf)）。
 
 本节四张深色引脚波形均由**当前 RTL 数字仿真**生成，时间轴取自 `scl`、`sda` 的边沿。默认 `CLK_HZ = 125000000`、`I2C_HZ = 100000`，半周期向上取整为 625 个输入周期。理想上拉下还需两拍同步 SCL，实得约 **99.84 kHz**。实际硬件的上升沿、布线和时钟拉伸会影响速率。
 
@@ -137,11 +138,21 @@ yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和
 
 ## 硬件结构
 
-![AXI4-Lite 寄存器连接连续收发状态机和开漏端口，内部 divider 输出时钟使能](docs/figures/core.svg)
+![AXI4-Lite 寄存器层根据完成状态、确认位和使能位产生 IRQ。主机核心负责检查地址范围并驱动开漏端口](docs/figures/core.svg)
 
 [AXI 包装层](hardware/ip/i2c_wyf/rtl/axi) 把软件命令交给 [i2c_master](hardware/ip/i2c_wyf/rtl/i2c_master.v)。[divider](hardware/ip/i2c_wyf/rtl/divider.v) 产生使能脉冲，所有寄存器使用同一时钟。[i2c_burst_top](hardware/ip/i2c_wyf/rtl/i2c_burst_top.v) 只拉低或释放总线，并对两个输入各做两级同步，因此主机能等待从机释放 SCL。
 
+主机回传接收数据与状态。**完成中断由 AXI 层生成**。`DONE` 置位且尚未确认时，`IRQ_PENDING` 为 1。只有开启 `IRQ_ENABLE`，引脚 `irq` 才输出高电平。
+
 **只用 Verilog 时**，从 [rtl](hardware/ip/i2c_wyf/rtl) 加入 `divider.v`、`i2c_master.v` 和 `i2c_burst_top.v`，以 `i2c_burst_top` 为入口。同步释放复位，空闲时用 `en` 上升沿锁存参数。`length` 填 1–16，128 位数据总线的低 8 位存第一个字节，`recover=1` 选择总线清除。`status[4:0]` 对应[寄存器表](#寄存器表)。使用单字节兼容接口时再加入 [top.v](hardware/ip/i2c_wyf/rtl/top.v)。`top` 固定传输一个字节，将线路错误和总线超时合并到 bit 3。其他板卡可从 [XDC 模板](hardware/ip/i2c_wyf/constraints/i2c_wyf_v2_0.xdc) 开始填写。
+
+**连续访问的边界**　寄存器索引为 8 位。普通读写需满足 `1 ≤ length ≤ 16` 且 `reg_addr + length ≤ 256`。从 `0xF0` 读 16 字节或从 `0xFF` 写 1 字节合法。从 `0xFF` 读写 2 字节会被拒绝，三种入口均不会在总线上发出 START。
+
+| 调用入口 | 跨界请求的结果 |
+| --- | --- |
+| [独立 RTL](hardware/ip/i2c_wyf/rtl/i2c_master.v) | 接收请求时置 `DONE + LINE_ERROR`（`0x12`），保持 IDLE，上次 RX 不变。总线清除命令不检查寄存器范围 |
+| [AXI4-Lite](hardware/ip/i2c_wyf/rtl/axi/i2c_wyf_v2_0_S00_AXI.v) | 写入启动命令时返回 `SLVERR`，不提交事务 |
+| [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.c) | 返回 `I2C_WYF_INVALID`，不启动控制器 |
 
 <details>
 <summary><strong>展开对照写入与读取的状态机</strong></summary>
@@ -178,7 +189,7 @@ yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和
 - **找准 8 和 9。** [PYNQ-Z1 官方约束](https://github.com/Xilinx/PYNQ/blob/v3.0.1/boards/Pynq-Z1/base/vivado/constraints/base.xdc#L96-L103) 把 V17、V18 映射到 Arduino 数字口 8、9。排针上另标 `SCL`、`SDA` 的位置是另一组引脚，使用本例约束时请接 D8、D9。
 - **确认两路上拉。** SCL 和 SDA 各需上拉，先查模块是否已带上拉或电平转换。PL 侧上拉到 3.3 V，禁止接入 5 V 逻辑。电平不匹配时加双向 I²C 电平转换器，两侧分别上拉到各自电源域。裸芯片请按 [ST 数据手册 §2.4](https://www.st.com/resource/en/datasheet/vl53l0x.pdf#page=5) 设计供电和接口。
 - **释放复位。** `XSHUT` 低有效。若模块已有合适上拉可不外接，否则按模块说明将它拉到传感器允许的高电平，不能浮空。示例用轮询，`GPIO1` 可不接。
-- **准备下载。** 断电时将 `JP4` 设为 JTAG，`JP2` 保持断开以使用级联 JTAG，`JP5` 按实际供电来源选择。用数据线连接电脑与 `J14`（USB-JTAG/UART）。详见 [Digilent 板卡手册 §3、§6](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=7)。
+- **准备下载。** 断电时将 `JP4` 设为 JTAG，`JP2` 保持断开以使用级联 JTAG，`JP5` 按实际供电来源选择。用数据线连接电脑与 `J14`（USB-JTAG/UART）。板卡手册提供[跳线图](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=7)、[级联 JTAG 模式](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=8)和 [J14 串口说明](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=9)。
 
 **双路可选。** 第二颗模块的 SCL 接 D10（T16），SDA 接 D11（R17），另接供电和地。两路都要核对上拉，避免与已有扩展板冲突。两颗器件都使用默认地址 `0x29`，信号线相互独立。约束见 [second.xdc](hardware/boards/pynq-z1/second.xdc)。
 
@@ -279,7 +290,7 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 
 | 配置宏 | 默认值与选择 |
 | --- | --- |
-| `WYF_SAMPLE_GAP_MS` | 每轮结束后等待 100 ms，填 0 可取消等待。实际周期还包括测量、总线和串口耗时 |
+| `WYF_SAMPLE_GAP_MS` | 每轮结束后等待，默认 100 ms，可填 0–4294967。0 表示不等待。支持整数常量表达式，例如 `50+50`。实际周期还包括测量、总线和串口耗时 |
 | `WYF_FILTER_MODE` | 默认 `VL53L0X_FILTER_MEDIAN`，也可用相同前缀的 `OFF`、`MEAN`、`EMA` 或 `KALMAN` |
 | `WYF_FILTER_WINDOW` | 默认 5，范围 1–15，中值窗口需为奇数。均值窗口可为偶数 |
 | `WYF_EMA_PERMILLE` | 默认为 250，即指数平均中新样本的权重为 0.25 |
@@ -321,13 +332,13 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 - **没有开发板**　点击“演示数据”查看两路模拟曲线。下图来自该模式，不能用于评价实测精度。
 - **连接开发板**　关闭占用同一端口的串口终端，结束演示，点击“连接串口”，选择板载 USB UART。选择通道可比较原始值与滤波值，旧版 `Distance: 300 mm` 输出也可读取。
 - **通道与故障**　新串口会话自动选择首条采样所在的通道，也可手动切换。某路报告 `failed at` 后，该路隐藏旧距离，保留历史记录。另一路可继续接收数据。重新收到该路的 `ready` 后会提示等待采样，收到新样本后才显示距离。[查看模拟故障界面](docs/figures/monitor-fault.png)。
-- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停显示不影响采集。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。
+- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。
 - **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
 
 | CSV 记录 | 如何读 |
 | --- | --- |
-| 采样 | `sequence` 按两路接收顺序递增。有效时 `range_status=0`，无效时距离留空，保留状态码 |
-| `failed` / `ready` | 按接收顺序插入，不占采样序号。故障行记录阶段和错误码，就绪行的 `recovered=1` 表示启动时清除过总线 |
+| 采样 | `sequence` 按两路接收顺序递增。有效时 `range_status=0`，无效时距离留空，保留非零状态码。矛盾的 `invalid RangeStatus=0` 行不计入样本 |
+| `failed` / `ready` | 按接收顺序插入，不占采样序号。故障行记录阶段和固件提供的错误码。重复基址或滤波配置非法时，`rc`、`st` 留空。就绪行的 `recovered=1` 表示启动时清除过总线 |
 | `resume` | 故障或同一会话内设备重启后的首个样本。画图时从这里另起一段，避免跨故障连线 |
 
 ![本地双路测距监视器，演示数据，蓝色是原始距离，青色是滤波距离](docs/figures/monitor.png)
@@ -384,10 +395,10 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 **DONE 也可能表示失败。** 等待 BUSY 清零且 DONE 置位后，先检查错误，再读 RX。失败时 RX 保留旧值。总线任一半周期耗时达到约 10 ms 时，硬件释放两根线并置 BUS_TIMEOUT。软件的 `polls` 是读状态寄存器的次数上限，软件超时不会取消硬件事务。
 
-**边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
+**边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。已启动的总线事务无论成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
 
 - [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
-- [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。 示例等待超时时打印 `STATUS` 和 `IRQ_PENDING`，便于区分控制器仍忙和完成中断尚未处理。
+- [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。示例等待超时时打印 `STATUS` 和 `IRQ_PENDING`，便于区分控制器仍忙和完成中断尚未处理。
 - **从旧版升级**　使用新版封装、约束、驱动重新生成比特流、XSA 和 BSP。保留了原单字节调用方式。`I2C_WYF_CheckVersion` 用于识别旧 IP。请勿混用两版的文件，详见[迁移说明](docs/migration.md)。
 
 ## 初始化与校准
@@ -402,7 +413,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 | --- | --- | --- |
 | `WYF_RANGE` | 首次上板或正常使用 | 自动初始化，循环测距，可加载本机 `WYF_PROFILE` |
 | `WYF_OFFSET` | 已摆好白色参考靶 | 默认 100 mm，采集 50 次，输出带偏移的参数 |
-| `WYF_XTALK` | 已装最终盖板，完成偏移校准 | 按实测灰靶距离采集 50 次，输出包含串扰的参数 |
+| `WYF_XTALK` | 已装最终盖板，完成偏移校准 | 按实测灰靶距离采集 50 次，保留有效 SPAD 数的 Q8.8 小数位，求均值后舍入。补偿率通过[范围检查](docs/calibration.md#4-参数保存和温度变化)才写入 |
 
 模式名拼写错误会在编译时被拦截。校准程序只访问主基地址，双路请[逐颗标定](docs/calibration.md#5-两颗传感器分别校准)。
 
@@ -446,7 +457,7 @@ int run_sensor(UINTPTR base)
 
 > **验证范围**　测试链接了实际 ST 核心和本项目平台层，模拟器提供寄存器与中断响应。它能检查校准顺序、参数换算及错误路径。板级电气时序、真实光学误差和最终盖板的补偿效果仍需实测。
 
-集成依据包括 [ST UM2039 第 2–4 章](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf)、[STSW-IMG005](https://www.st.com/en/embedded-software/stsw-img005.html) 和[第三方源码及许可说明](third_party/vl53l0x/README.md)。
+集成依据包括 [ST UM2039 第 2–4 章](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf)、[STSW-IMG005](https://www.st.com/en/embedded-software/stsw-img005.html)（[ST 官方简介 PDF](https://www.st.com/resource/en/data_brief/stsw-img005.pdf)） 和[第三方源码及许可说明](third_party/vl53l0x/README.md)。
 
 ---
 

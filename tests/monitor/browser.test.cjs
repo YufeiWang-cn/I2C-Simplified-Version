@@ -184,6 +184,56 @@ async function testTerminalFailure(page) {
                      [eventHeader, ",0,,,,ready,,,,1"]);
 }
 
+async function testPausedRecovery(page) {
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, "0,100,98\n", "#raw", "100");
+    await page.click("#freeze");
+    const strokes = await page.evaluate(() => window.paths.length);
+    async function expectActive(chunk, seq) {
+        await page.evaluate(text => window.emitChunk(text), chunk);
+        await page.waitForFunction(n => sequence >= n, seq);
+        assert.match(await page.textContent("#note"), /传感器 0 正在采样.*暂停刷新/);
+        assert.equal(await page.getAttribute("#note", "data-state"), "");
+        assert.doesNotMatch(await page.getAttribute("#channel option:first-child", "label") || "", /已停止/);
+    }
+
+    await page.evaluate(() => window.emitChunk("sensor=0 invalid RangeStatus=2\n"));
+    await page.waitForFunction(() => document.querySelector("#note").textContent.includes("RangeStatus=2"));
+    await expectActive("0,110,108\n", 3);
+    assert.equal(await page.textContent("#raw"), "100");
+    assert.equal(await page.textContent("#filtered"), "98");
+
+    await page.evaluate(() => window.emitChunk("sensor=0 failed at model ID (rc=-3, ST=-1)\n1,310,310\n"));
+    await page.waitForSelector("#note[data-state=failed]");
+    assert.equal(await page.textContent("#raw"), "—");
+    await expectActive("0,120,119\n", 5);
+    await page.evaluate(() => window.emitChunk("sensor=0 ready ID=0xEE recovered=1\n"));
+    await page.waitForSelector("#note[data-state=ready]");
+    await expectActive("sensor=0 invalid RangeStatus=0\nInvalid range, RangeStatus=0\n0,130,129\n", 6);
+
+    // Keep stale pre-fault readings hidden. Only the note and recording advance.
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.equal(await page.textContent("#count"), "1");
+    assert.equal(await page.textContent("#invalid"), "0");
+    assert.equal(await page.evaluate(() => window.paths.length), strokes);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, "1,0,100,98,0,,,,,", "2,0,,,2,,,,,", "3,0,110,108,0,,,,,",
+        ",0,,,,failed,model ID,-3,-1,", "4,1,310,310,0,,,,,", "5,0,120,119,0,resume,,,,",
+        ",0,,,,ready,,,,1", "6,0,130,129,0,resume,,,,"
+    ]);
+    await page.click("#freeze");
+    assert.doesNotMatch(await page.textContent("#note"), /暂停刷新/);
+    assert.equal(await page.textContent("#raw"), "130");
+    assert.equal(await page.textContent("#filtered"), "129");
+    assert.equal(await page.textContent("#count"), "4");
+    assert.equal(await page.textContent("#invalid"), "1");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MMMM", "MMMM"]);
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testFirmwareTrace(page, filename) {
     const trace = fs.readFileSync(filename, "ascii");
     await page.click("#connect");
@@ -231,6 +281,7 @@ async function main() {
         await testSerial(page);
         await testReconnect(page);
         await testTerminalFailure(page);
+        await testPausedRecovery(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
         console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, reconnect");

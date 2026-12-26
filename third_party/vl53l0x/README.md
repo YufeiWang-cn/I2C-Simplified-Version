@@ -23,6 +23,14 @@ The calibration computes the signed difference between the Q16.16 target and the
 
 The offset is absolute. The application reads whole millimeters from the device and does not add the correction again. The optional [sensor model](../../tests/firmware/sensor_model.c) checks the register encoding and application of the correction across a simulated reset. Its rounding convention does not predict optical accuracy.
 
+## Crosstalk compensation
+
+The grey-target calculation keeps the effective SPAD counts in Q8.8 through outlier rejection and accumulation. It rounds their mean once to the nearest whole SPAD, rounding halves up. For example, a mean of 32.5 uses 33 SPADs. The distance ratio and signal product use 64-bit intermediates.
+
+The Q3.13 rate register drops three fractional bits from the Q16.16 result. A new calibration must produce a raw Q16.16 value from 8 through 524287. Outside that interval the ST call returns `VL53L0X_ERROR_RANGE_ERROR` and leaves compensation disabled. A saved profile can still use zero to request disabled compensation.
+
+The driver stages a valid rate while compensation is disabled and writes it once when enabling compensation. A failed write restores the previous cached rate without another bus access. The caller receives the new rate only on success. Reset and reinitialize the device after an I/O failure.
+
 ## Calibration quality check
 
 Both target-based calibrations request 50 unfiltered shots. An API error aborts the run. The local code computes the median distance among shots with `RangeStatus == 0`, then averages only shots within ±20 mm of that median. Signal and SPAD measurements stay paired with the corresponding distance. Fewer than 40 retained shots produce `VL53L0X_ERROR_RANGE_ERROR`.

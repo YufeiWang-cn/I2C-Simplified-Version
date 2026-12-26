@@ -1334,8 +1334,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkMeasurement(VL53L0X_DEV Dev,
  * This function will launch a ranging measurement, if interrupts
  * are enabled an interrupt will be done.
  * This function will clear the interrupt generated automatically.
- * This function will program a new value for the XTalk compensation
- * and it will enable the cross talk before exit.
+ * On success the new XTalk compensation is programmed and enabled.
  * This function will disable the VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD.
  *
  * @warning This function is a blocking function
@@ -1348,9 +1347,11 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkMeasurement(VL53L0X_DEV Dev,
  * @param   Dev                  Device Handle
  * @param   XTalkCalDistance     XTalkCalDistance value used for the XTalk
  * computation.
- * @param   pXTalkCompensationRateMegaCps  Pointer to new
- * XTalkCompensation value.
+ * @param   pXTalkCompensationRateMegaCps  New compensation in Q16.16 MCPS.
+ * Written only on success.
  * @return  VL53L0X_ERROR_NONE    Success
+ * @return  VL53L0X_ERROR_RANGE_ERROR   Insufficient valid shots or a
+ * rate that cannot be represented by a nonzero Q3.13 register value.
  * @return  "Other error code"   See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkCalibration(VL53L0X_DEV Dev,

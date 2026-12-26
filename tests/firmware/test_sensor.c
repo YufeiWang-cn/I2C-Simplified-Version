@@ -195,6 +195,118 @@ static void test_offset_precision(void)
     assert(!ctx.ready && saved.offset_um == previous.offset_um);
 }
 
+static void test_xtalk_precision(void)
+{
+    /* Two equal groups of 20 retained shots. Average the Q8.8 counts
+     * before rounding the mean to the nearest whole SPAD. */
+    static const struct {
+        uint16_t first, second;
+        uint32_t rate;
+    } cases[] = {
+        {32 * 256 + 255, 32 * 256 + 255, 1059}, /* 32.996 -> 33 */
+        {32 * 256 + 128, 32 * 256 + 128, 1059}, /* 32.500 -> 33 */
+        {32 * 256 + 128, 32 * 256 + 126, 1093}, /* 32.496 -> 32 */
+        {UINT16_MAX, UINT16_MAX, 137}           /* 255.996 -> 256 */
+    };
+    const VL53L0X_Profile previous = {7, 0, 500, 0};
+    VL53L0X_Context ctx;
+    VL53L0X_Profile saved;
+    uint16_t shots[50], spads[50];
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &previous) == 0);
+        for (unsigned j = 0; j < 50; ++j) {
+            shots[j] = j < 40 ? 560 : 300;
+            spads[j] = j < 20 ? cases[i].first : j < 40 ? cases[i].second : 256;
+        }
+        sensor.samples = shots;
+        sensor.sample_spads_q8 = spads;
+        sensor.sample_count = 50;
+        sensor.invalid_from = 47;
+        assert(VL53L0X_XTalk(&ctx, 600, &saved) == 0);
+        assert(sensor.starts == 50 && saved.xtalk_q16 == cases[i].rate);
+        assert(word(0x20) == (saved.xtalk_q16 >> 3));
+    }
+}
+
+static void test_xtalk_limits(void)
+{
+    /* Raw Q9.7 signal and distance for a 600 mm target, 32 SPADs.
+     * A nonzero Q3.13 register accepts Q16.16 rates 8..524287. */
+    static const struct {
+        uint16_t signal, distance;
+        uint32_t rate;
+    } cases[] = {
+        {  256, 599,      7},
+        {  288, 599,      8},
+        {40874, 119, 524287},
+        {40206, 111, 524288},
+        {39680, 100, 529073}, /* Would wrap to a nonzero register value. */
+        { 1024, 600,      0}
+    };
+    const VL53L0X_Profile previous = {7, 0, 500, 1093};
+    VL53L0X_Context ctx;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        VL53L0X_Profile saved = previous;
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &previous) == 0);
+        sensor.nonzero_xtalk_writes = 0;
+        sensor.signal = cases[i].signal;
+        sensor.distance_mm = cases[i].distance;
+        int rc = VL53L0X_XTalk(&ctx, 600, &saved);
+        assert(sensor.starts == 50 && saved.offset_um == previous.offset_um);
+        if (cases[i].rate < 8 || cases[i].rate >= 524288) {
+            assert(rc == VL53L0X_CAL_FAILED && !ctx.ready);
+            assert(!sensor.nonzero_xtalk_writes && !word(0x20));
+            assert(ctx.api_status == VL53L0X_ERROR_RANGE_ERROR);
+            assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+            assert(saved.xtalk_q16 == previous.xtalk_q16);
+            assert(ctx.profile.xtalk_q16 == previous.xtalk_q16);
+            assert(ctx.dev.Data.CurrentParameters.XTalkCompensationRateMegaCps ==
+                   previous.xtalk_q16);
+            /* A saved zero explicitly disables crosstalk compensation. */
+            saved.xtalk_q16 = cases[i].rate;
+            sensor_reset();
+            if (saved.xtalk_q16) {
+                assert(VL53L0X_Open(&ctx, BASE, &saved) == VL53L0X_BAD_PROFILE);
+                assert(!sensor.reads && !sensor.writes);
+            } else {
+                assert(VL53L0X_Open(&ctx, BASE, &saved) == 0 && !word(0x20));
+            }
+        } else {
+            assert(rc == 0 && ctx.ready && saved.xtalk_q16 == cases[i].rate);
+            assert(sensor.nonzero_xtalk_writes == 1);
+            assert(word(0x20) == (saved.xtalk_q16 >> 3));
+            sensor_reset();
+            assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+            assert(word(0x20) == (saved.xtalk_q16 >> 3));
+        }
+    }
+
+    /* Exercise the ST output directly. Its final register write can still
+     * fail after a complete batch of good measurements. */
+    unsigned final_write = 0;
+    for (int fail = 0; fail <= 1; ++fail) {
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &previous) == 0);
+        sensor.distance_mm = 560;
+        sensor.signal = 9U << 7;
+        sensor.fail_at = final_write;
+        FixPoint1616_t rate = UINT32_MAX;
+        int rc = VL53L0X_PerformXTalkCalibration(&ctx.dev, 600U << 16, &rate);
+        if (!fail) {
+            assert(rc == 0 && rate == 1229 && word(0x20) == (rate >> 3));
+            final_write = sensor.reads + sensor.writes;
+        } else {
+            assert(rc == VL53L0X_ERROR_CONTROL_INTERFACE && ctx.dev.io_error == I2C_WYF_NACK);
+            assert(rate == UINT32_MAX && !word(0x20));
+            assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+            assert(ctx.dev.Data.CurrentParameters.XTalkCompensationRateMegaCps ==
+                   previous.xtalk_q16);
+        }
+    }
+}
+
 static void test_init_errors(void)
 {
     sensor_reset();
@@ -683,6 +795,8 @@ int main(void)
     test_ranging();
     test_factory_calibration();
     test_offset_precision();
+    test_xtalk_precision();
+    test_xtalk_limits();
     test_init_errors();
     test_calibration_quality();
     test_reference_and_poll_limits();

@@ -79,7 +79,12 @@ def ranging_tests(cc, objects):
                  b"#define WYF_PROFILE { 7, 0, 500, 0 }")
     save_profile(run_app("app_xtalk", "-include", header, "-DWYF_MODE=WYF_XTALK",
                          "-DWYF_XTALK_MM=600"), b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
-    trace = run_app("app_range", "-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U")
+    dual = ["-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U"]
+    trace = run_app("app_range", *dual)
+    # The fixture checks the delay passed to usleep each round. The default
+    # and a compound macro must both yield 100000 us and identical UART data.
+    if run_app("app_gap", *dual, "-DWYF_SAMPLE_GAP_MS=50+50") != trace:
+        raise RuntimeError("Equivalent sampling gaps changed the UART trace")
     lines = trace.decode("ascii").splitlines()
     expected = ["sensor=0 ready ID=0xEE recovered=1", "sensor=1 ready ID=0xEE recovered=0",
                 "sensor,raw_mm,filtered_mm"]
@@ -92,7 +97,7 @@ def ranging_tests(cc, objects):
     if lines != expected:
         raise RuntimeError(f"Unexpected dual-sensor UART output: {lines!r}")
     (BUILD / "ranging-uart.log").write_bytes(trace)
-    print("PASS: offset -> crosstalk -> cold boot -> dual ranging -> UART fault trace")
+    print("PASS: sampling interval (100 and 50+50 ms), offset -> crosstalk -> cold boot -> dual ranging -> UART fault trace")
 
 
 def firmware_tests(sanitize):
@@ -118,12 +123,14 @@ def firmware_tests(sanitize):
     for opts, message in [
         (["-DWYF_MODE=WYF_OFFEST"], "WYF_OFFEST"),
         (["-DWYF_MODE=3"], "Unknown WYF_MODE"),
+        (["-DWYF_SAMPLE_GAP_MS=-1"], "WYF_SAMPLE_GAP_MS does not fit"),
+        (["-DWYF_SAMPLE_GAP_MS=4294967+1"], "WYF_SAMPLE_GAP_MS does not fit"),
         (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0"], "Invalid white target"),
         (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600"], "supply WYF_PROFILE"),
         (["-DWYF_MODE=WYF_XTALK", saved], "Set WYF_XTALK_MM"),
     ]:
         expect_failure(message, *cc, *opts, "-fsyntax-only", RANGING / "main.c")
-    print("PASS: five valid and five invalid board configurations")
+    print("PASS: five valid and seven invalid board configurations")
     run_test("test_driver", f"-I{IRQ}", DRIVER / "i2c_wyf.c", DRIVER / "i2c_wyf_selftest.c")
     run_test("test_platform", SENSOR / "vl53l0x_platform.c")
 

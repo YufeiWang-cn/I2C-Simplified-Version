@@ -1,25 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="525" viewBox="0 0 1200 525" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="612" viewBox="0 0 1200 612" role="img" aria-labelledby="title desc">
 <title id="title">i2c_wyf  ·  从寄存器到引脚</title>
-<desc id="desc">AXI 写命令触发 1 至 16 字节事务。状态机内的 divider 生成使能脉冲，引脚回读经过两级同步。</desc>
+<desc id="desc">主机在传输前检查 1 至 16 字节的寄存器范围，并将结果与状态返回 AXI 层。AXI 层在完成事件尚未确认且中断已使能时拉高 irq。</desc>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
-<rect x="0" y="0" width="1200" height="525" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="0" y="0" width="1200" height="612" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
 <text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">i2c_wyf  ·  从寄存器到引脚</text>
-<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">IP 2.0    /    v2.0.2</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">IP 2.0    /    v2.0.3</text>
 <path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="32" y="106" width="291" height="298" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
 <text x="57" y="146" fill="#8bc5ff" font-size="24" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">S00_AXI</text>
 <text x="57" y="182" fill="#e9f2ff" font-size="23" font-weight="650" text-anchor="start">AXI4-Lite 寄存器</text>
 <path d="M57 202H297" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="57" y="237" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">00 EN    18 LEN</text>
-<text x="57" y="270" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">04 RW    08 ADDR</text>
-<text x="57" y="303" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">0C REG   24 RECOVER</text>
-<text x="57" y="336" fill="#5eead4" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">14 ST    20 IRQ</text>
-<text x="57" y="369" fill="#5eead4" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">40 TX    50 RX</text>
+<text xml:space="preserve" x="57" y="237" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">00 EN      04 RW</text>
+<text xml:space="preserve" x="57" y="270" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">08 ADDR    0C REG</text>
+<text xml:space="preserve" x="57" y="303" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">14 STATUS  18 LEN</text>
+<text xml:space="preserve" x="57" y="336" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">1C IRQ_EN  20 PEND</text>
+<text xml:space="preserve" x="57" y="369" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">24 RECOVER 40/50 BUF</text>
 <rect x="453" y="106" width="295" height="298" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
 <text x="600" y="146" fill="#e9f2ff" font-size="24" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">i2c_master.v</text>
 <text x="600" y="189" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="middle">锁存命令  ·  状态机</text>
-<text x="600" y="227" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="middle">连续收发  /  超时保护</text>
+<text x="600" y="227" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="middle">边界检查  /  连续收发</text>
 <rect x="474" y="258" width="253" height="125" rx="10" fill="#0c192b" stroke="#29435e" stroke-width="1.5"/>
 <text x="600" y="291" fill="#ffca76" font-size="22" font-weight="650" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">divider.v</text>
 <text x="600" y="331" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">data_tick</text>
@@ -37,16 +37,27 @@
 <path d="M440 313L335 313" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M343 308L335 313L343 318" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="388" y="185" fill="#8bc5ff" font-size="20" font-weight="500" text-anchor="middle">命令</text>
-<text x="388" y="351" fill="#5eead4" font-size="20" font-weight="500" text-anchor="middle">结果 / IRQ</text>
+<text x="388" y="351" fill="#5eead4" font-size="20" font-weight="500" text-anchor="middle">结果 / 状态</text>
 <path d="M761 203L866 203" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M858 208L866 203L858 198" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M866 313L761 313" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M769 308L761 313L769 318" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="814" y="185" fill="#8bc5ff" font-size="20" font-weight="500" text-anchor="middle">拉低</text>
 <text x="814" y="351" fill="#5eead4" font-size="20" font-weight="500" text-anchor="middle">采样</text>
-<path d="M32 435H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="35" y="486" fill="#ffca76" font-size="21" font-weight="600" text-anchor="start">单时钟域</text>
-<text x="183" y="486" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">s00_axi_aclk</text>
-<text x="1165" y="486" fill="#5eead4" font-size="21" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">inout  /  scl + sda</text>
+<rect x="32" y="426" width="1136" height="74" rx="12" fill="#112d39" stroke="#255667"/>
+<text x="56" y="472" fill="#5eead4" font-size="22" font-weight="650">AXI 中断输出</text>
+<text x="252" y="471" fill="#e9f2ff" font-size="20">DONE 已置位且未确认</text>
+<path d="M470 463H532 M523 457L532 463L523 469" fill="none" stroke="#5eead4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<g font-family="Consolas, DejaVu Sans Mono, monospace" font-size="22" font-weight="600">
+<text x="562" y="471" fill="#5eead4">IRQ_PENDING</text>
+<text x="744" y="471" fill="#ffca76">&amp;</text>
+<text x="802" y="471" fill="#8bc5ff">IRQ_ENABLE</text>
+<path d="M985 463H1050 M1041 457L1050 463L1041 469" fill="none" stroke="#5eead4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1088" y="471" fill="#5eead4">irq</text>
+</g>
+<path d="M32 522H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="35" y="572" fill="#ffca76" font-size="21" font-weight="600" text-anchor="start">单时钟域</text>
+<text x="183" y="572" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">s00_axi_aclk</text>
+<text x="1165" y="572" fill="#5eead4" font-size="21" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">inout  /  scl + sda</text>
 </g>
 </svg>

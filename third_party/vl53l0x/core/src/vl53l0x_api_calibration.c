@@ -68,7 +68,7 @@ uint32_t refArrayQuadrants[4] = {REF_ARRAY_SPAD_10, REF_ARRAY_SPAD_5,
 #endif
 
 struct calibration_sums {
-	uint32_t count, range, spads;
+	uint32_t count, range, spads_q8;
 	FixPoint1616_t signal;
 	uint8_t complete;
 };
@@ -77,7 +77,7 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 		struct calibration_sums *sum)
 {
 	struct shot {
-		uint16_t range, spads;
+		uint16_t range, spads_q8;
 		FixPoint1616_t signal;
 	} sorted[CAL_SHOTS];
 	VL53L0X_RangingMeasurementData_t result = {0};
@@ -97,7 +97,7 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 				result.RangeMilliMeter; --pos)
 			sorted[pos] = sorted[pos - 1];
 		sorted[pos].range = result.RangeMilliMeter;
-		sorted[pos].spads = result.EffectiveSpadRtnCount / 256;
+		sorted[pos].spads_q8 = result.EffectiveSpadRtnCount;
 		sorted[pos].signal = result.SignalRateRtnMegaCps;
 		++count;
 	}
@@ -112,7 +112,7 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 				2 * VL53L0X_CAL_TOLERANCE_MM)
 			continue;
 		sum->range += sorted[i].range;
-		sum->spads += sorted[i].spads;
+		sum->spads_q8 += sorted[i].spads_q8;
 		sum->signal += sorted[i].signal;
 		++sum->count;
 	}
@@ -126,102 +126,56 @@ VL53L0X_Error VL53L0X_perform_xtalk_calibration(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	struct calibration_sums sum = {0};
-	FixPoint1616_t xTalkStoredMeanSignalRate;
-	FixPoint1616_t xTalkStoredMeanRange;
-	FixPoint1616_t xTalkStoredMeanRtnSpads;
-	uint64_t signalXTalkTotalPerSpad;
-	uint32_t xTalkStoredMeanRtnSpadsAsInt;
-	uint32_t xTalkCalDistanceAsInt;
-	FixPoint1616_t XTalkCompensationRateMegaCps;
+	FixPoint1616_t mean_signal, mean_range, rate, previous_rate;
+	uint32_t mean_spads;
+	uint64_t fraction;
 
-	if (XTalkCalDistance <= 0)
-		Status = VL53L0X_ERROR_INVALID_PARAMS;
+	if (!XTalkCalDistance || !pXTalkCompensationRateMegaCps)
+		return VL53L0X_ERROR_INVALID_PARAMS;
 
-	/* Disable the XTalk compensation */
+	Status = VL53L0X_SetXTalkCompensationEnable(Dev, 0);
 	if (Status == VL53L0X_ERROR_NONE)
-		Status = VL53L0X_SetXTalkCompensationEnable(Dev, 0);
-
-	/* Disable the RIT */
-	if (Status == VL53L0X_ERROR_NONE) {
 		Status = VL53L0X_SetLimitCheckEnable(Dev,
 				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD, 0);
-	}
-
 	if (Status == VL53L0X_ERROR_NONE)
 		Status = collect_calibration(Dev, &sum);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
-	if (Status == VL53L0X_ERROR_NONE) {
-		/* FixPoint1616_t / uint16_t = FixPoint1616_t */
-		xTalkStoredMeanSignalRate = sum.signal / sum.count;
-		xTalkStoredMeanRange = (FixPoint1616_t)(
-			((uint64_t)sum.range << 16) / sum.count);
-		xTalkStoredMeanRtnSpads = (FixPoint1616_t)((uint32_t)(
-			sum.spads << 16) / sum.count);
+	/* Round the mean Q8.8 count once, including a possible carry to 256.
+	 * Even 50 times (UINT16_MAX + 128) fits the 32-bit accumulator. */
+	mean_spads = (sum.spads_q8 + 128U * sum.count) / (256U * sum.count);
+	mean_signal = sum.signal / sum.count;
+	mean_range = (FixPoint1616_t)(((uint64_t)sum.range << 16) / sum.count);
+	if (!mean_spads || mean_range >= XTalkCalDistance)
+		return VL53L0X_ERROR_RANGE_ERROR;
 
-		/* Round Mean Spads to Whole Number.
-		 * Typically the calculated mean SPAD count is a whole number
-		 * or very close to a whole
-		 * number, therefore any truncation will not result in a
-		 * significant loss in accuracy.
-		 * Also, for a grey target at a typical distance of around
-		 * 400mm, around 220 SPADs will
-		 * be enabled, therefore, any truncation will result in a loss
-		 * of accuracy of less than
-		 * 0.5%.
-		 */
-		xTalkStoredMeanRtnSpadsAsInt = (xTalkStoredMeanRtnSpads +
-			0x8000) >> 16;
+	/* Keep the ratio in Q16.16 and the product in Q32.32. */
+	fraction = (1ULL << 16) -
+		(((uint64_t)mean_range << 16) / XTalkCalDistance);
+	rate = (FixPoint1616_t)(((mean_signal / mean_spads) * fraction +
+				0x8000U) >> 16);
 
-		/* Round Cal Distance to Whole Number.
-		 * Note that the cal distance is in mm, therefore no resolution
-		 * is lost.*/
-		 xTalkCalDistanceAsInt = (XTalkCalDistance + 0x8000) >> 16;
+	/* The hardware converts Q16.16 to unsigned Q3.13 by dropping three
+	 * bits. Reject zero and overflow before changing the cached rate. */
+	if (rate < 8U || rate >= (8U << 16))
+		return VL53L0X_ERROR_RANGE_ERROR;
 
-		if (xTalkStoredMeanRtnSpadsAsInt == 0 ||
-		   xTalkCalDistanceAsInt == 0 ||
-		   xTalkStoredMeanRange >= XTalkCalDistance) {
-			XTalkCompensationRateMegaCps = 0;
-		} else {
-			/* Round Cal Distance to Whole Number.
-			   Note that the cal distance is in mm, therefore no
-			   resolution is lost.*/
-			xTalkCalDistanceAsInt = (XTalkCalDistance +
-				0x8000) >> 16;
-
-			/* Apply division by mean spad count early in the
-			 * calculation to keep the numbers small.
-			 * This ensures we can maintain a 32bit calculation.
-			 * Fixed1616 / int := Fixed1616 */
-			signalXTalkTotalPerSpad = (xTalkStoredMeanSignalRate) /
-				xTalkStoredMeanRtnSpadsAsInt;
-
-			/* Complete the calculation for total Signal XTalk per
-			 * SPAD
-			 * Fixed1616 * (Fixed1616 - Fixed1616/int) :=
-			 * (2^16 * Fixed1616)
-			 */
-			signalXTalkTotalPerSpad *= ((1 << 16) -
-				(xTalkStoredMeanRange / xTalkCalDistanceAsInt));
-
-			/* Round from 2^16 * Fixed1616, to Fixed1616. */
-			XTalkCompensationRateMegaCps = (signalXTalkTotalPerSpad
-				+ 0x8000) >> 16;
-		}
-
-		*pXTalkCompensationRateMegaCps = XTalkCompensationRateMegaCps;
-
-		/* Enable the XTalk compensation */
-		if (Status == VL53L0X_ERROR_NONE)
-			Status = VL53L0X_SetXTalkCompensationEnable(Dev, 1);
-
-		/* Enable the XTalk compensation */
-		if (Status == VL53L0X_ERROR_NONE)
-			Status = VL53L0X_SetXTalkCompensationRateMegaCps(Dev,
-					XTalkCompensationRateMegaCps);
-
+	/* While disabled, SetRate only stages the new value. Enable writes it
+	 * once without temporarily restoring the old calibration. On failure,
+	 * roll back the cache without further I2C traffic. */
+	VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps, previous_rate);
+	Status = VL53L0X_SetXTalkCompensationRateMegaCps(Dev, rate);
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = VL53L0X_SetXTalkCompensationEnable(Dev, 1);
+	if (Status != VL53L0X_ERROR_NONE) {
+		VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
+					previous_rate);
+		return Status;
 	}
 
-	return Status;
+	*pXTalkCompensationRateMegaCps = rate;
+	return VL53L0X_ERROR_NONE;
 }
 
 #define OFFSET_STEP_UM 250

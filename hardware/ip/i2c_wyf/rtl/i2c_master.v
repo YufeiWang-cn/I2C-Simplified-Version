@@ -41,6 +41,9 @@ module i2c_master #(
     reg [$clog2(TIMEOUT)-1:0] elapsed;
 
     wire busy = (state != IDLE);
+    // The standalone interface bypasses the AXI register-window guard.
+    // A transfer ending at 0xff is valid. Keep the carry when adding length.
+    wire wraps = ({1'b0, reg_addr} + length) > 9'd256;
     // Hide the previous DONE as soon as the AXI enable write has committed.
     wire launch = !busy && en && !previous_en;
     assign status = !rst_n ? 5'b0 : launch ? 5'b00001 :
@@ -108,7 +111,7 @@ module i2c_master #(
                     if (recover) begin
                         state       <= CLEAR_CHECK;
                         clear_count <= 0;
-                    end else if (length == 0 || length > 16) begin
+                    end else if (length == 0 || length > 16 || wraps) begin
                         line_error <= 1;
                         done       <= 1;
                     end else begin

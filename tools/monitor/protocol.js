@@ -40,7 +40,9 @@ function parseFrame(line) {
     if (m && +m[1] <= 65535)
         return {id: 0, raw: +m[1], filtered: +m[1], status: 0};
     m = /^(?:sensor=([01]) invalid |Invalid range, )RangeStatus=(-?\d{1,3})$/.exec(line);
-    if (m) return {id: +(m[1] || 0), raw: null, filtered: null, status: +m[2]};
+    // Both UART formats reserve zero for valid samples with distances.
+    if (m && +m[2] !== 0)
+        return {id: +(m[1] || 0), raw: null, filtered: null, status: +m[2]};
     return sensorEvent(line);
 }
 

@@ -92,8 +92,8 @@ int main(void)
                 --active;
             }
         }
-        if (active && WYF_SAMPLE_GAP_MS)
-            usleep(WYF_SAMPLE_GAP_MS * 1000U);
+        if (active && (WYF_SAMPLE_GAP_MS) != 0)
+            usleep((WYF_SAMPLE_GAP_MS) * 1000U);
     }
     return 1;
 }
