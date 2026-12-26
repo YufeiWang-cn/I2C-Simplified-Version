@@ -1,6 +1,6 @@
 # 从早期工程迁移
 
-旧目录中有同名 RTL 副本，递归加入 Vivado 会重复定义模块。当前版本将可编译代码集中在以下位置，早期源码可在 [原始提交 731982c](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/731982cc6476f64173aaee73806de36de84737af/代码备份) 中查看。
+旧目录中有同名 RTL 副本，递归加入 Vivado 会重复定义模块。当前版本将可编译代码集中在以下位置，早期源码可在 [早期版本 5587f17](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/5587f172b3295b11728adb0f74c95d6b3586671c/代码备份) 中查看。
 
 | 原文件 | 当前入口 | 主要改动 |
 | --- | --- | --- |
