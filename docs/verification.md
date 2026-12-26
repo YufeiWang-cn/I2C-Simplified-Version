@@ -10,11 +10,13 @@
 
 ```bash
 python3 tests/run.py --vcd
-yosys -s tests/synth.ys
-tclsh tests/vivado_smoke.tcl
-node tests/monitor.js
+yosys -s tests/hardware/synth.ys
+tclsh tests/hardware/vivado_smoke.tcl
+node tests/monitor/protocol.test.js
 python3 tests/docs.py
 ```
+
+只跑引脚与 AXI 仿真可用 `python3 tests/run.py --suite rtl`，只跑 C 回归可用 `python3 tests/run.py --suite firmware`。
 
 本地工具版本为 Python 3.10.9、Icarus Verilog 13.0、GCC 8.1.0、YoWASP Yosys 0.72、Tcl 8.6.12 和 Node.js 24.24.0。未安装 Vivado/Vitis。Tcl 脚本在本地通过 Python 的 `tkinter.Tcl()` 运行。`--vcd` 可省略，添加后会写出 `build/i2c.vcd`。
 
@@ -22,32 +24,32 @@ python3 tests/docs.py
 
 | 检查 | 触发条件与通过标准 | 结果 |
 | --- | --- | --- |
-| [AXI 通道](../tests/axi_tb.sv) | AW 和 W 分开抵达、写掩码、读写反压。响应挂起时数据稳定，同一命令只发起一次 | 通过 |
+| [AXI 通道](../tests/hardware/axi_tb.sv) | AW 和 W 分开抵达、写掩码、读写反压。响应挂起时数据稳定，同一命令只发起一次 | 通过 |
 | 地址范围 | 窗口内非法地址、未对齐访问、长度越界、跨 `0xFF` 启动返回 SLVERR，不误触发其他命令 | 通过 |
-| [线路异常](../tests/burst_tb.sv) | 发送 1、重复起始前或末字节 NACK 时强拉 SDA。报告线路错误，整块 RX 保留原值 | 通过 |
-| [测距运算](../tests/c/test_sensor.c) | 参考 SPAD 速率恰好等于阈值、最后一次轮询才就绪、前次状态残留、环境光定点数溢出边界 | 通过 |
+| [线路异常](../tests/hardware/burst_tb.sv) | 发送 1、重复起始前或末字节 NACK 时强拉 SDA。报告线路错误，整块 RX 保留原值 | 通过 |
+| [测距运算](../tests/firmware/test_sensor.c) | 参考 SPAD 速率恰好等于阈值、最后一次轮询才就绪、前次状态残留、环境光定点数溢出边界 | 通过 |
 | 校准质量 | 50 次采样中，40 个有效且落入中位数 ±20 mm 的样本可通过。只有 39 个，或有效但剔除离群点后仅余 39 个，均拒绝保存 | 通过 |
 | 逐事务注入 | 从初始化、参考刷新、偏移、串扰到测距，先跑成功路径，再分别在第 1 至 1969 笔事务注入一次 NACK。各次都在对应位置退出，未继续访问总线或误触发恢复 | 通过 |
 
-C 侧以 [寄存器模型](../tests/c/sensor_model.c) 驱动实际 ST 核心、平台适配和应用库，控制器驱动另用模拟 MMIO 检查。1,969 是本次成功路径的事务数，由测试动态统计。模型不模拟光子、环境噪声或目标反射率。ST 源码的改动和项目自定阈值见[第三方说明](../third_party/vl53l0x/README.md)。
+C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核心、平台适配和应用库，控制器驱动另用模拟 MMIO 检查。1,969 是本次成功路径的事务数，由测试动态统计。模型不模拟光子、环境噪声或目标反射率。ST 源码的改动和项目自定阈值见[第三方说明](../third_party/vl53l0x/README.md)。
 
 ## 阶段二 · 主机与测距
 
 ### 数字仿真矩阵
 
-时钟列使用“输入 MHz / 请求 SCL kHz”。[运行器](../tests/run.py) 直接解析 [component.xml](../component.xml) 的源文件列表，并检查版本、两个文件集、端口、地址宽度与 BSP 地址参数。
+时钟列使用“输入 MHz / 请求 SCL kHz”。[运行器](../tests/run.py) 通过[工程清单检查](../tests/project.py)解析 [component.xml](../hardware/ip/i2c_wyf/component.xml) 的源文件列表，并检查版本、两个文件集、端口、地址宽度与 BSP 地址参数。封装中的源文件必须在 IP 目录内，综合和仿真清单必须各包含每个 RTL 文件一次。
 
 | 测试平台 | 组合 | 测试重点 | 结果 |
 | --- | --- | --- | --- |
-| [i2c_tb](../tests/i2c_tb.sv) | 125 / 100、100 / 100、10 / 73、75 / 100、100 / 400 | 写、读、重复起始、各阶段拒答、拉伸、卡低、复位、SCL 周期和建立保持时间 | 5 / 5 |
-| [burst_tb](../tests/burst_tb.sv) | 125 / 100、10 / 400、100 / 400 | 连续读写、位序、应答、传输中途干扰、异常原子性与总线清除 | 3 / 3 |
-| [axi_tb](../tests/axi_tb.sv) | 125 / 100 | 从 AXI 写命令到引脚应答和 RX 回读，覆盖中断屏蔽、确认、忙时恢复和复位 | 1 / 1 |
+| [i2c_tb](../tests/hardware/i2c_tb.sv) | 125 / 100、100 / 100、10 / 73、75 / 100、100 / 400 | 写、读、重复起始、各阶段拒答、拉伸、卡低、复位、SCL 周期和建立保持时间 | 5 / 5 |
+| [burst_tb](../tests/hardware/burst_tb.sv) | 125 / 100、10 / 400、100 / 400 | 连续读写、位序、应答、传输中途干扰、异常原子性与总线清除 | 3 / 3 |
+| [axi_tb](../tests/hardware/axi_tb.sv) | 125 / 100 | 从 AXI 写命令到引脚应答和 RX 回读，覆盖中断屏蔽、确认、忙时恢复和复位 | 1 / 1 |
 
-在 100 MHz 请求 400 kHz 时，[分频器](../src/divider.v) 安排低电平 160 拍、高电平 90 拍。以理想上拉和两拍回读同步估算，稳定时钟约为 `100 MHz / 252 ≈ 396.8 kHz`。实际拉伸和 RC 上升时间会进一步影响速率。测试使用数字上拉，时序约束依据 [NXP UM10204](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)。
+在 100 MHz 请求 400 kHz 时，[分频器](../hardware/ip/i2c_wyf/rtl/divider.v) 安排低电平 160 拍、高电平 90 拍。以理想上拉和两拍回读同步估算，稳定时钟约为 `100 MHz / 252 ≈ 396.8 kHz`。实际拉伸和 RC 上升时间会进一步影响速率。测试使用数字上拉，时序约束依据 [NXP UM10204](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)。
 
 ### 波形和错误结果
 
-[读 ID](timing/read.svg)、[写启动](timing/write.svg)、[连续读](timing/burst.svg) 和[总线清除](timing/clear.svg) 的 SVG 由 [timing.py](../tests/timing.py) 解码引脚记录并逐文件比对。默认 125 MHz 仿真读 ID 时，在 711.204 µs 看到 `state=0`、`status=2` 和 `data_rd=EE` 同时生效。12 字节结果块末尾为 `01 2C`，共 14 个 ACK 和 1 个 NACK。
+[读 ID](timing/read.svg)、[写启动](timing/write.svg)、[连续读](timing/burst.svg) 和[总线清除](timing/clear.svg) 的 SVG 由 [timing.py](../tests/hardware/timing.py) 解码引脚记录并逐文件比对。默认 125 MHz 仿真读 ID 时，在 711.204 µs 看到 `state=0`、`status=2` 和 `data_rd=EE` 同时生效。12 字节结果块末尾为 `01 2C`，共 14 个 ACK 和 1 个 NACK。
 
 | 注入场景 | 期望结果 |
 | --- | --- |
@@ -56,17 +58,17 @@ C 侧以 [寄存器模型](../tests/c/sensor_model.c) 驱动实际 ST 核心、�
 | SCL 一直被拉低，约 10 ms 未能完成当前相位 | `0x0A`，驱动返回 -4 |
 | 9 个清除时钟后 SDA 仍低 | `0x12`，驱动返回 -6 |
 
-[驱动测试](../tests/c/test_driver.c) 覆盖 1–16 字节打包、版本、超时、异步收发及示例中断处理逻辑。[平台测试](../tests/c/test_platform.c) 对照大端转换与首个错误。双路测试检查独立状态、滤波历史和故障隔离。应用按默认、双路、偏移、串扰和已保存参数五种配置做编译检查。项目 C 代码使用严格 C99，ST 宏使用 GNU99。
+[驱动测试](../tests/firmware/test_driver.c) 覆盖 1–16 字节打包、版本、超时、异步收发及示例中断处理逻辑。[平台测试](../tests/firmware/test_platform.c) 对照大端转换与首个错误。双路测试检查独立状态、滤波历史和故障隔离。应用按默认、双路、偏移、串扰和已保存参数五种配置做编译检查。项目 C 代码使用严格 C99，ST 宏使用 GNU99。
 
 ### 逻辑综合
 
-[综合脚本](../tests/synth.ys) 对 `i2c_wyf_v2_0` 执行 `synth_xilinx -family xc7 -flatten`。本次 Yosys 的 `check -assert` 报告 0 个问题，`select -assert-count 2 t:IOBUF` 通过。工具提示对三态逻辑支持有限，需在 Vivado 实现后再核对两个双向引脚。该检查不包含 PS、互连、布局布线和板级时序。
+[综合脚本](../tests/hardware/synth.ys) 对 `i2c_wyf_v2_0` 执行 `synth_xilinx -family xc7 -flatten`。本次 Yosys 的 `check -assert` 报告 0 个问题，`select -assert-count 2 t:IOBUF` 通过。工具提示对三态逻辑支持有限，需在 Vivado 实现后再核对两个双向引脚。该检查不包含 PS、互连、布局布线和板级时序。
 
 ## 阶段三 · 工程与监视器
 
-- [脚本检查](../tests/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。非法参数、已有目录、综合失败、实现失败和负时序裕量应阻止导出。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
-- [串口协议测试](../tests/monitor.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段。
-- [浏览器测试](../tests/monitor_browser.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、无效断点与断开。若已安装 Playwright 和 Chromium，运行 `node tests/monitor_browser.cjs` 可复现。可用环境变量 `CHROME_BIN` 指定 Chrome 可执行文件。预览保存在 `build/monitor-preview.png`。这项可选检查在本地执行。
+- [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。非法参数、已有目录、综合失败、实现失败和负时序裕量应阻止导出。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
+- [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段。
+- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、无效断点与断开。若已安装 Playwright 和 Chromium，运行 `node tests/monitor/browser.test.cjs` 可复现。可用环境变量 `CHROME_BIN` 指定 Chrome 可执行文件。预览保存在 `build/monitor-preview.png`。这项可选检查在本地执行。
 - [文档检查](../tests/docs.py) 核对本地链接、锚点、SVG、图集、约束、串口格式及 README 中的 C 示例。
 
 ## 实板验收清单
@@ -75,5 +77,5 @@ C 侧以 [寄存器模型](../tests/c/sensor_model.c) 驱动实际 ST 核心、�
 
 - [ ] 运行单路 `project` 和双路 `build`，通过 BD 验证、DRC 和时序检查，核对 IOBUF、IOSTANDARD、XSA 和生成的 `xparameters.h`。
 - [ ] 用 100 kHz 先读回 `VERSION=0x00020000` 和型号 `0xEE`，示波器检查 SDA/SCL 电平与上升时间，再测 400 kHz。
-- [ ] 在 Vitis 下载单路、双路和[中断示例](../examples/irq/README.md)，确认中断能触发和撤销，并用独立串口终端核对监视器数据。
+- [ ] 在 Vitis 下载单路、双路和[中断示例](../software/apps/irq/README.md)，确认中断能触发和撤销，并用独立串口终端核对监视器数据。
 - [ ] 固定靶材、照度和距离，分别记录有效率、原始值偏差、滤波延迟和重复性。分模块执行[标靶校准](calibration.md)，比较冷启动、参数恢复和最终盖板下的结果。

@@ -17,12 +17,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y iverilog yosys tcl
-      - name: Simulate the packaged RTL and test the C driver
-        run: python3 tests/run.py
+      - name: Test driver, sensor firmware and calibration
+        run: python3 tests/run.py --suite firmware
+      - name: Simulate the packaged RTL and verify timing diagrams
+        run: python3 tests/run.py --suite rtl
       - name: Check Xilinx 7-series synthesis and both bidirectional pins
-        run: yosys -q -s tests/synth.ys
+        run: yosys -q -s tests/hardware/synth.ys
       - name: Check monitor, Vivado project script and documentation
         run: |
-          node tests/monitor.js
-          tclsh tests/vivado_smoke.tcl
+          for script in tools/monitor/*.js; do node --check "$script"; done
+          node tests/monitor/protocol.test.js
+          tclsh tests/hardware/vivado_smoke.tcl
           python3 tests/docs.py

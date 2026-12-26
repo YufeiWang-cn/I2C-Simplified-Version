@@ -25,7 +25,7 @@
 <text x="600" y="331" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">data_tick</text>
 <text x="600" y="360" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">half_tick</text>
 <rect x="880" y="106" width="288" height="298" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
-<text x="1024" y="146" fill="#e9f2ff" font-size="24" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">top.v</text>
+<text x="1024" y="146" fill="#e9f2ff" font-size="24" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">i2c_burst_top.v</text>
 <text x="1024" y="189" fill="#8bc5ff" font-size="22" font-weight="650" text-anchor="middle">开漏输出</text>
 <text x="1024" y="226" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">1'b0   /   1'bz</text>
 <path d="M899 250H1148" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>

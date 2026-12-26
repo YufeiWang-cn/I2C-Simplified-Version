@@ -1,5 +1,0 @@
-read_verilog src/*.v hdl/*.v
-synth_xilinx -flatten -family xc7 -top i2c_wyf_v2_0
-check -assert
-select -assert-count 2 t:IOBUF
-stat

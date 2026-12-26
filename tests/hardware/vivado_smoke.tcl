@@ -1,0 +1,68 @@
+# Exercise both branches without requiring a Vivado installation.
+# Stub calls record Tcl arguments; they do not model vendor IP or timing.
+set checkout [file normalize [file join [file dirname [info script]] .. ..]]
+set constraints [file join $checkout hardware boards pynq-z1]
+set source_path [file join $constraints create_project.tcl]
+proc invoke {name args} {
+    lappend ::calls [linsert $args 0 $name]
+    switch -- $name {
+        get_board_parts {return xilinx.com:pynq-z1:part0:1.0}
+        get_timing_paths {return [expr {$::fail eq "timing" ? "violated" : ""}]}
+        get_property {return [expr {[lindex $args end] eq $::fail ? "0%" : "100%"}]}
+        make_wrapper {return design_1_wrapper.v}
+        default {return [lindex $args end]}
+    }
+}
+foreach function {
+    get_board_parts create_project current_project set_property update_ip_catalog
+    get_ipdefs create_bd_design create_bd_cell apply_bd_automation get_bd_pins
+    connect_bd_net connect_bd_intf_net get_bd_intf_pins create_bd_port assign_bd_address
+    get_bd_addr_spaces get_bd_addr_segs validate_bd_design save_bd_design get_files
+    generate_target add_files make_wrapper current_fileset update_compile_order
+    launch_runs wait_on_run get_runs get_property open_run report_io report_timing_summary
+    get_timing_paths write_hw_platform
+} {
+    interp alias {} $function {} invoke $function
+}
+
+proc check {expected} {
+    if {[lsearch -exact $::calls $expected] == -1} {error "Missing command: $expected"}
+}
+set fail none
+foreach test {{project 100000 1} {build 400000 2}} {
+    set calls {}
+    set argv [concat $test [list [file join [pwd] "mock target [pid]"]]]
+    source $source_path
+    check [list set_property -dict [list CONFIG.CLK_HZ 100000000 CONFIG.I2C_HZ [lindex $test 1]] i2c_wyf_0]
+    check [list set_property ip_repo_paths [list [file join $checkout hardware ip i2c_wyf]] {}]
+    check [list add_files -fileset constrs_1 -norecurse [file join $constraints i2c.xdc]]
+    check {create_bd_port -dir IO sda}
+    check {assign_bd_address -target_address_space processing_system7_0/Data -offset 0x43C00000 -range 4K i2c_wyf_0/S00_AXI/S00_AXI_reg}
+    check {connect_bd_net i2c_wyf_0/irq irqs/In0}
+    if {[lindex $test 2] == 2} {
+        check [list add_files -fileset constrs_1 -norecurse [file join $constraints second.xdc]]
+        check {create_bd_port -dir IO scl_1}
+        check {connect_bd_net i2c_wyf_1/irq irqs/In1}
+        check {launch_runs synth_1}
+        check {wait_on_run synth_1}
+        check {launch_runs impl_1 -to_step write_bitstream}
+        check {wait_on_run impl_1}
+        check {assign_bd_address -target_address_space processing_system7_0/Data -offset 0x43C10000 -range 4K i2c_wyf_1/S00_AXI/S00_AXI_reg}
+        check [list write_hw_platform -fixed -include_bit [file join $out tof.xsa]]
+    } elseif {[lsearch -glob $calls {write_hw_platform *}] != -1} {
+        error "Project mode unexpectedly exported hardware"
+    }
+}
+foreach fail {synth_1 impl_1 timing} {
+    set calls {}
+    if {![catch {source $source_path} message] ||
+        [lsearch -glob $calls {write_hw_platform *}] != -1} {error "No guard for $fail"}
+    if {$fail eq "synth_1" && [lsearch -glob $calls {launch_runs impl_1 *}] != -1} {
+        error "Implementation started after synthesis failed"
+    }
+}
+foreach argv [list {bad} {build 500000 1} {build 100000 3} [list build 400000 2 [pwd]]] {
+    set calls {}
+    if {![catch {source $source_path}] || [llength $calls]} {error "Expected input rejection: $argv"}
+}
+puts "PASS: Tcl argument validation, single/dual wiring and export command construction"

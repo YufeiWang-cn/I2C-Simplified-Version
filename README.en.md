@@ -1,17 +1,24 @@
 # FPGA I²C Master · VL53L0X ranging v2.0
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](图片/README.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](examples/irq/README.md)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
 | Layer | What it provides |
 | --- | --- |
-| [RTL](src) | One controller per bus, 7-bit target addresses, 8-bit register indices, 1–16 data bytes, repeated START, clock stretching, explicit bus clear and error reporting |
-| [Packaged IP](component.xml) | `xilinx.com:user:i2c_wyf:2.0`, 4 KiB register aperture, polling or an active-high completion interrupt, requested SCL rate 1–400 kHz |
-| [Firmware](examples/vl53l0x) | ST API, initialization, calibration, one or two independent sensors, raw and filtered millimetres |
+| [RTL](hardware/ip/i2c_wyf/rtl) | One controller per bus, 7-bit target addresses, 8-bit register indices, 1–16 data bytes, repeated START, clock stretching, explicit bus clear and error reporting |
+| [Packaged IP](hardware/ip/i2c_wyf/component.xml) | `xilinx.com:user:i2c_wyf:2.0`, 4 KiB register aperture, polling or an active-high completion interrupt, requested SCL rate 1–400 kHz |
+| [Firmware](software/apps/ranging) | ST API, initialization, calibration, one or two independent sensors, raw and filtered millimetres |
 | [Monitor](tools/monitor) | Local Web Serial dashboard, two channels, demo data, CSV export |
 
 **Validation scope.** The RTL, C driver, ST core with a register model, Tcl command construction and monitor have been tested off-board. The Vivado/Vitis flow and physical ranging still need confirmation on hardware. Rebuild the bitstream, XSA and BSP together when upgrading from v1.
+
+## Repository layout
+
+- [hardware/ip/i2c_wyf](hardware/ip/i2c_wyf) contains the Vivado package, standalone RTL, AXI wrapper and BSP driver. [hardware/boards/pynq-z1](hardware/boards/pynq-z1) contains the project script and pin constraints.
+- [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
+- [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
+- For existing checkouts of the v2.0 release, update file references using the [migration table](docs/migration.md). The register map and public C interfaces are unchanged.
 
 ## Run without a board
 
@@ -20,13 +27,13 @@ From the repository root on Ubuntu or Debian, with Python 3.8+ and a recent Node
 ```bash
 sudo apt install python3 gcc iverilog yosys tcl nodejs
 python3 tests/run.py
-yosys -s tests/synth.ys
-tclsh tests/vivado_smoke.tcl
-node tests/monitor.js
+yosys -s tests/hardware/synth.ys
+tclsh tests/hardware/vivado_smoke.tcl
+node tests/monitor/protocol.test.js
 python3 tests/docs.py
 ```
 
-`tests/run.py` reads the synthesis and simulation file sets from the IP package. Add `--vcd` for `build/i2c.vcd` or `--update-figures` to regenerate the four timing diagrams. The Tcl checks use stand-ins for Vivado commands. The [test matrix](docs/verification.md) distinguishes those checks from hardware validation.
+Use `python3 tests/run.py --suite rtl` or `--suite firmware` for a single layer. `tests/run.py` reads the synthesis and simulation file sets from the IP package. Add `--vcd` for `build/i2c.vcd` or `--update-figures` to regenerate the four timing diagrams. The Tcl checks use stand-ins for Vivado commands. The [test matrix](docs/verification.md) distinguishes those checks from hardware validation.
 
 ## Read the bus
 
@@ -38,7 +45,7 @@ The example write below sends `0x01` to register `0x00`. The target must acknowl
 
 ![Simulated command write](docs/timing/write.svg)
 
-The [ST platform layer](examples/vl53l0x/vl53l0x_platform.c) reads the result block at `0x14` in one transaction. Each data byte except the last gets a controller ACK. In the simulated frame below, D10 and D11 are `0x01` and `0x2C`, giving 300 mm in big-endian order. Always check ST's range status before accepting a measurement.
+The [ST platform layer](software/lib/vl53l0x/vl53l0x_platform.c) reads the result block at `0x14` in one transaction. Each data byte except the last gets a controller ACK. In the simulated frame below, D10 and D11 are `0x01` and `0x2C`, giving 300 mm in big-endian order. Always check ST's range status before accepting a measurement.
 
 ![12-byte range result with 14 ACKs and one final NACK](docs/timing/burst.svg)
 
@@ -56,8 +63,8 @@ Power down first. The diagram applies **only to breakouts rated for 3.3 V VIN an
 
 | Module | SCL | SDA | Constraints |
 | --- | --- | --- | --- |
-| 0 | Arduino D8 / V17 | D9 / V18 | [i2c.xdc](examples/pynq-z1/i2c.xdc) |
-| 1, optional | D10 / T16 | D11 / R17 | [second.xdc](examples/pynq-z1/second.xdc) |
+| 0 | Arduino D8 / V17 | D9 / V18 | [i2c.xdc](hardware/boards/pynq-z1/i2c.xdc) |
+| 1, optional | D10 / T16 | D11 / R17 | [second.xdc](hardware/boards/pynq-z1/second.xdc) |
 
 - Connect a compatible VIN to 3V3 and share GND. Each bus needs separate SCL and SDA pull-ups. Check for onboard resistors and level shifters. Never drive a PL pin from a 5 V pull-up. Keep XSHUT high at the sensor's allowed logic level. GPIO1 is unused.
 - Use the Arduino digital pins above. Keep the two `0x29` modules on separate buses. See the [PYNQ-Z1 pin map](https://github.com/Xilinx/PYNQ/blob/v3.0.1/boards/Pynq-Z1/base/vivado/constraints/base.xdc#L96-L103).
@@ -68,18 +75,18 @@ Power down first. The diagram applies **only to breakouts rated for 3.3 V VIN an
 Use Vivado 2022.2 with Zynq-7000 support and [PYNQ-Z1 board files](https://github.com/cathalmccabe/pynq-z1_board_files). Check that PYNQ-Z1 appears in the Boards list. From the repository root in the Vivado command environment, choose one of these examples.
 
 ```bash
-vivado -mode batch -source scripts/pynq_z1.tcl -tclargs project 100000 1
-vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof_dual
+vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs project 100000 1
+vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs build 400000 2 build/tof_dual
 ```
 
-The [script](scripts/pynq_z1.tcl) takes an action, target SCL frequency in Hz, bus count and optional fresh output directory. The default is `build/pynq_z1_<hz>_<buses>`. The script refuses to overwrite an existing directory. Start with one bus at 100 kHz. Verify pull-ups and rise times before switching to Fast-mode.
+The [script](hardware/boards/pynq-z1/create_project.tcl) takes an action, target SCL frequency in Hz, bus count and optional fresh output directory. The default is `build/pynq_z1_<hz>_<buses>`. The script refuses to overwrite an existing directory. Start with one bus at 100 kHz. Verify pull-ups and rise times before switching to Fast-mode.
 
 - `project` creates `tof.xpr`, the block design, wrapper and constraints. Run synthesis and implementation, check I/O, DRC and timing, generate the bitstream, then use **File → Export Hardware → Include bitstream**.
 - `build` also runs synthesis and implementation, writes `io.rpt` and `timing.rpt`, checks for negative slack and exports `tof.xsa` with the bitstream. Review the reports before programming.
 
 ![GP0, interconnect, AXI slave, clock, reset and interrupt](docs/figures/vivado.svg)
 
-For manual setup, create a board project for `xc7z020clg400-1`. Apply the PS7 board preset for DDR and FIXED_IO. Enable UART0 on MIO 14/15, M_AXI_GP0 and 100 MHz FCLK_CLK0. Add this repository root as an IP repository. Connect GP0 through AXI Interconnect to each `S00_AXI`. Set each IP's `CLK_HZ` to **100000000** to match the actual fabric clock. The IP default is 125 MHz. Use a common AXI clock and active-low peripheral reset from Processor System Reset driven by FCLK_RESET0_N.
+For manual setup, create a board project for `xc7z020clg400-1`. Apply the PS7 board preset for DDR and FIXED_IO. Enable UART0 on MIO 14/15, M_AXI_GP0 and 100 MHz FCLK_CLK0. Add `hardware/ip/i2c_wyf` as an IP repository. Connect GP0 through AXI Interconnect to each `S00_AXI`. Set each IP's `CLK_HZ` to **100000000** to match the actual fabric clock. The IP default is 125 MHz. Use a common AXI clock and active-low peripheral reset from Processor System Reset driven by FCLK_RESET0_N.
 
 Expose `scl` and `sda` as bidirectional pins, plus `scl_1` and `sda_1` for the second bus. Connect each `irq` through xlconcat to IRQ_F2P when using interrupts. Assign a 4 KiB window per IP. The script uses `0x43C00000` and `0x43C10000`. Validate the design, create the top-level HDL wrapper and add the matching XDC files.
 
@@ -87,8 +94,8 @@ Expose `scl` and `sda` as bidirectional pins, plus `scl_1` and `sda_1` for the s
 
 1. Create a **Platform Project** from the new XSA. Choose `standalone` on `ps7_cortexa9_0`. Set BSP stdin and stdout to `ps7_uart_0`, then build the platform.
 2. Check `XPAR_I2C_WYF_0_S00_AXI_BASEADDR` in `xparameters.h` against Address Editor. Define `I2C_WYF_BASEADDR` in the application's compiler settings if the instance has a different name. Only define `WYF_SECOND_BASEADDR=XPAR_I2C_WYF_1_S00_AXI_BASEADDR` with a verified two-bus XSA.
-3. Create an **Empty Application (C)** on that platform. Compile the three C files in [examples/vl53l0x](examples/vl53l0x) and all five in [ST core/src](third_party/vl53l0x/core/src). Add the example directory and [core/inc](third_party/vl53l0x/core/inc) to the include path. If the BSP lacks the v2 driver, add [i2c_wyf.c and its header](drivers/i2c_wyf_v2_0/src) once. Keep the test stubs out of the application.
-4. Use `-std=gnu99`. Define `USE_I2C_2V8` across the application only for boards using 2.8 V **sensor-side** I/O. Leave [board_config.h](examples/vl53l0x/board_config.h) in `WYF_RANGE` mode with no profile on first boot. Build the ELF.
+3. Create an **Empty Application (C)** on that platform. Compile [main.c](software/apps/ranging/main.c), all four C files in [the sensor library](software/lib/vl53l0x) and all five in [ST core/src](third_party/vl53l0x/core/src). Add the ranging app directory, sensor library and [core/inc](third_party/vl53l0x/core/inc) to the include path. If the BSP lacks the v2 driver, add [i2c_wyf.c and its header](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src) once. Keep the test stubs out of the application.
+4. Use `-std=gnu99`. Define `USE_I2C_2V8` across the application only for boards using 2.8 V **sensor-side** I/O. Leave [board_config.h](software/apps/ranging/board_config.h) in `WYF_RANGE` mode with no profile on first boot. Build the ELF.
 5. Cold-start the module. Open the USB serial port at **115200 8N1**, no flow control. Select **Run As → Launch on Hardware**, enable **Program FPGA**, initialize PS/DDR using the platform FSBL or `ps7_init.tcl` and download the ELF to Cortex-A9 #0. Resume if stopped at `main`.
 6. Expect lines like the following. Move a diffuse target between two known distances and check the direction and repeatability of the readings. Record raw and invalid samples when assessing accuracy.
 
@@ -135,6 +142,6 @@ All offsets are in bytes. Use aligned 32-bit MMIO and serialize access per IP un
 | `0x28`, `0x2C` | R | First received byte and VERSION (`0x00020000`) |
 | `0x40–0x4C`, `0x50–0x5C` | R/W, R | TX and RX banks. The first byte is in bits 7:0 of the first word |
 
-Wait for idle, write ENABLE=0, set parameters and payload, then write ENABLE=1. Check DONE and all error flags before reading. A failed transfer preserves the last successful RX bank. A pending interrupt can indicate success or failure. A software poll timeout leaves the hardware running. Avoid automatic write retries, as the target may have accepted a prefix. Consult [the driver API](drivers/i2c_wyf_v2_0/src/i2c_wyf.h) for polling, asynchronous calls and errors.
+Wait for idle, write ENABLE=0, set parameters and payload, then write ENABLE=1. Check DONE and all error flags before reading. A failed transfer preserves the last successful RX bank. A pending interrupt can indicate success or failure. A software poll timeout leaves the hardware running. Avoid automatic write retries, as the target may have accepted a prefix. Consult [the driver API](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) for polling, asynchronous calls and errors.
 
-For standalone RTL, use `i2c_burst_top` in [top.v](src/top.v) with the other two Verilog files under `src`. The legacy `top` keeps its single-byte interface and merges line errors and bus timeouts into bit 3. Both pins require pull-ups. Multi-controller arbitration is outside this design.
+For standalone RTL, compile [i2c_burst_top.v](hardware/ip/i2c_wyf/rtl/i2c_burst_top.v) with `divider.v` and `i2c_master.v` from the same directory. The optional [top.v](hardware/ip/i2c_wyf/rtl/top.v) wrapper keeps its single-byte interface and merges line errors and bus timeouts into bit 3. Both pins require pull-ups. Multi-controller arbitration is outside this design.

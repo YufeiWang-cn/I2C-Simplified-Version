@@ -1,31 +1,287 @@
-:root{color-scheme:dark;--base:#0a1424;--panel:#102139;--line:#253d59;--ink:#eef5ff;--muted:#a1b6cf;--mint:#5eead4;--blue:#8bc5ff}
-*{box-sizing:border-box}
-body{margin:0;background:var(--base);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
-main{width:min(1110px,94%);margin:32px auto}
-header,footer,.actions,.heading,.brand,.toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header{justify-content:space-between;margin-bottom:26px}
-.brand svg,.mint{color:var(--mint)}.blue{color:var(--blue)}
-small{font:600 13px Consolas,monospace;letter-spacing:1.5px;color:var(--muted)}
-h1,h2,p{margin:0}h1{font-size:clamp(20px,3vw,27px);line-height:1.4}h2{font-size:19px}
-button,select{cursor:pointer;background:#162c48;border:1px solid #335274;color:var(--ink);font:inherit;border-radius:8px;padding:8px 17px}
-button:hover,select:hover{border-color:var(--mint)}
-.primary{background:var(--mint);color:#082725;border-color:transparent;font-weight:700}
-button:disabled{opacity:.52;cursor:default}
-.spacer{flex:1}
-.toolbar,footer,.heading,.stats,details{color:var(--muted)}
-.toolbar{padding:14px 0;border-top:1px solid var(--line);font-size:14px}
-#mode{color:var(--mint)}#mode[data-type=demo]{color:#ffca76}
-#mode:before{content:"";display:inline-block;background:currentColor;width:8px;height:8px;border-radius:50%;margin-right:8px}
-select,#freeze{padding:5px 12px;font-size:14px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.stats div,.plot{border-radius:14px;border:1px solid var(--line);background:var(--panel);padding:19px 24px}
-.stats span{display:block}.stats strong{font:600 clamp(26px,4vw,40px)/1.45 Consolas,monospace;margin-right:5px;color:var(--ink)}
-#filtered{color:var(--mint)}#raw{color:var(--blue)}
-.plot{margin:16px 0;padding-bottom:8px}
-.heading{font-size:14px}h2{color:var(--ink)}
-.key:before{content:"";display:inline-block;width:19px;margin-right:6px;vertical-align:middle;border-top:3px solid}
-canvas{display:block;width:100%;height:clamp(240px,38vh,400px);margin-top:8px}
-#note{color:var(--muted);font-size:14px;padding:10px 0 6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-footer,details{font-size:14px}details{margin-top:16px}summary{cursor:pointer}details p{margin:12px 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:680px){main{margin:18px auto}.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stats div,.plot{padding:12px}.toolbar{gap:7px}.heading{gap:9px}.heading .spacer,.toolbar .spacer{display:none}.brand svg{width:36px}header{margin-bottom:14px}.actions{gap:8px}#storage{width:100%}}
+/* Palette and page layout */
+:root {
+  color-scheme: dark;
+  --base: #0a1424;
+  --panel: #102139;
+  --line: #253d59;
+  --ink: #eef5ff;
+  --muted: #a1b6cf;
+  --mint: #5eead4;
+  --blue: #8bc5ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--base);
+  color: var(--ink);
+  font: 15px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+main {
+  width: min(1110px, 94%);
+  margin: 32px auto;
+}
+
+/* Shared rows and branding */
+header,
+footer,
+.actions,
+.heading,
+.brand,
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+header {
+  justify-content: space-between;
+  margin-bottom: 26px;
+}
+
+.brand svg,
+.mint {
+  color: var(--mint);
+}
+
+.blue {
+  color: var(--blue);
+}
+
+small {
+  font: 600 13px Consolas, monospace;
+  letter-spacing: 1.5px;
+  color: var(--muted);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(20px, 3vw, 27px);
+  line-height: 1.4;
+}
+
+h2 {
+  font-size: 19px;
+}
+
+/* Controls */
+button,
+select {
+  cursor: pointer;
+  background: #162c48;
+  border: 1px solid #335274;
+  color: var(--ink);
+  font: inherit;
+  border-radius: 8px;
+  padding: 8px 17px;
+}
+
+button:hover,
+select:hover {
+  border-color: var(--mint);
+}
+
+.primary {
+  background: var(--mint);
+  color: #082725;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+button:disabled {
+  opacity: .52;
+  cursor: default;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* Connection status and toolbar */
+.toolbar,
+footer,
+.heading,
+.stats,
+details {
+  color: var(--muted);
+}
+
+.toolbar {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+#mode {
+  color: var(--mint);
+}
+
+#mode[data-type=demo] {
+  color: #ffca76;
+}
+
+#mode:before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+
+select,
+#freeze {
+  padding: 5px 12px;
+  font-size: 14px;
+}
+
+/* Sample summary */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.stats div,
+.plot {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 19px 24px;
+}
+
+.stats span {
+  display: block;
+}
+
+.stats strong {
+  font: 600 clamp(26px, 4vw, 40px)/1.45 Consolas, monospace;
+  margin-right: 5px;
+  color: var(--ink);
+}
+
+#filtered {
+  color: var(--mint);
+}
+
+#raw {
+  color: var(--blue);
+}
+
+/* Chart and legend */
+.plot {
+  margin: 16px 0;
+  padding-bottom: 8px;
+}
+
+.heading {
+  font-size: 14px;
+}
+
+h2 {
+  color: var(--ink);
+}
+
+.key:before {
+  content: "";
+  display: inline-block;
+  width: 19px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: clamp(240px, 38vh, 400px);
+  margin-top: 8px;
+}
+
+#note {
+  color: var(--muted);
+  font-size: 14px;
+  padding: 10px 0 6px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+/* Export and device messages */
+footer,
+details {
+  font-size: 14px;
+}
+
+details {
+  margin-top: 16px;
+}
+
+summary {
+  cursor: pointer;
+}
+
+details p {
+  margin: 12px 0;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Compact screens */
+@media (max-width: 680px) {
+  main {
+    margin: 18px auto;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .stats div,
+  .plot {
+    padding: 12px;
+  }
+
+  .toolbar {
+    gap: 7px;
+  }
+
+  .heading {
+    gap: 9px;
+  }
+
+  .heading .spacer,
+  .toolbar .spacer {
+    display: none;
+  }
+
+  .brand svg {
+    width: 36px;
+  }
+
+  header {
+    margin-bottom: 14px;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+
+  #storage {
+    width: 100%;
+  }
+}

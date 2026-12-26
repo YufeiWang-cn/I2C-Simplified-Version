@@ -5,7 +5,7 @@
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
-[上板指南](#接入开发板)　[四线接线图](#模块接线)　[下载与串口](#下载和串口验收)　[工程图集](图片/README.md)　[标靶校准](docs/calibration.md)
+[上板指南](#接入开发板)　[四线接线图](#模块接线)　[下载与串口](#下载和串口验收)　[工程图集](docs/gallery.md)　[标靶校准](docs/calibration.md)
 
 在 FPGA 上实现一个可复用的 I²C 主机，从读出芯片 ID 到在电脑上看到距离曲线。可以单独使用 Verilog，也可以把 IP 接到 Zynq 的 AXI4-Lite 总线上，运行裸机测距示例。
 
@@ -21,7 +21,22 @@
 
 **读图提示**　蓝线是 SCL，绿线是 SDA，紫色列是每个字节后的第 9 个时钟。图中的 `Sr` 让主机在同一笔事务内从写切换到读。最后的 `N` 由主机发出，表示只读一个字节，属于正常结束。
 
-[运行仿真](#运行仿真) · [总线时序](#总线时序) · [硬件结构](#硬件结构) · [寄存器表](#寄存器表) · [初始化与校准](#初始化与校准) · [旧版迁移](代码备份/README.md)
+[目录导航](#目录导航) · [运行仿真](#运行仿真) · [总线时序](#总线时序) · [硬件结构](#硬件结构) · [寄存器表](#寄存器表) · [初始化与校准](#初始化与校准) · [旧版迁移](docs/migration.md)
+
+## 目录导航
+
+按使用场景选择入口。Vivado 和 Vitis 各自只需要下表中的一部分文件。
+
+| 要做的事 | 从这里开始 |
+| --- | --- |
+| 只用 Verilog | [rtl](hardware/ip/i2c_wyf/rtl) 放独立主机，[rtl/axi](hardware/ip/i2c_wyf/rtl/axi) 放 AXI 包装层 |
+| 在 Vivado 添加 IP | 将 [hardware/ip/i2c_wyf](hardware/ip/i2c_wyf) 加入 IP Repository。打包清单与 BSP 驱动在同一目录下 |
+| 创建 PYNQ-Z1 工程 | [hardware/boards/pynq-z1](hardware/boards/pynq-z1) 包含建工程脚本与两路引脚约束 |
+| 修改测距配置或尝试中断 | [测距程序](software/apps/ranging) 和 [中断示例](software/apps/irq) 是两个独立的 Vitis 应用 |
+| 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
+| 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
+
+已使用 [v2.0 发布包](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0) 的工程，可按[新旧路径对照表](docs/migration.md)更新文件引用。主机接口、寄存器偏移和传感器公开 API 保持兼容。
 
 ## 运行仿真
 
@@ -33,21 +48,21 @@ sudo apt install python3 gcc iverilog
 python3 tests/run.py
 ```
 
-Windows 安装相同工具并加入 PATH 后，可运行 `py -3 tests/run.py`。
+Windows 安装相同工具并加入 PATH 后，可运行 `py -3 tests/run.py`。只验证其中一层时，使用 `python3 tests/run.py --suite rtl` 或 `python3 tests/run.py --suite firmware`。
 
 | 测试 | 检查内容 |
 | --- | --- |
-| [总线仿真](tests/i2c_tb.sv) | 模拟从机逐位检查地址和数据，在 10、75、100、125 MHz 下覆盖 ACK、各阶段拒答、重复起始、时钟拉伸、总线卡低、复位与恢复 |
-| [连续收发](tests/burst_tb.sv) | 100 / 400 kHz、逐字节应答、传输中途故障、总线清除与失败后的数据保护 |
-| [AXI 仿真](tests/axi_tb.sv) | 写地址与数据先后到达、字节使能、响应反压，越界与非对齐、收发窗口、完成中断与恢复 |
-| [AXI 驱动](tests/c/test_driver.c) 与 [ST 平台层](tests/c/test_platform.c) | 检查寄存器访问、大端字节序、边界及首个总线错误 |
-| [VL53L0X 集成测试](tests/c/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/c/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、无效样本和逐事务故障注入 |
-| [时序图校验](tests/timing.py) | 解码仿真引脚记录，逐一核对字节、应答和四张 SVG |
+| [总线仿真](tests/hardware/i2c_tb.sv) | 模拟从机逐位检查地址和数据，在 10、75、100、125 MHz 下覆盖 ACK、各阶段拒答、重复起始、时钟拉伸、总线卡低、复位与恢复 |
+| [连续收发](tests/hardware/burst_tb.sv) | 100 / 400 kHz、逐字节应答、传输中途故障、总线清除与失败后的数据保护 |
+| [AXI 仿真](tests/hardware/axi_tb.sv) | 写地址与数据先后到达、字节使能、响应反压，越界与非对齐、收发窗口、完成中断与恢复 |
+| [AXI 驱动](tests/firmware/test_driver.c) 与 [ST 平台层](tests/firmware/test_platform.c) | 检查寄存器访问、大端字节序、边界及首个总线错误 |
+| [VL53L0X 集成测试](tests/firmware/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/firmware/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、无效样本和逐事务故障注入 |
+| [时序图校验](tests/hardware/timing.py) | 解码仿真引脚记录，逐一核对字节、应答和四张 SVG |
 
 ```bash
 python3 tests/run.py --vcd             # 用 GTKWave 打开 build/i2c.vcd
 python3 tests/run.py --update-figures  # 根据默认配置的最新波形重绘四张图
-yosys -s tests/synth.ys                # 可选，检查 7 系列综合结果和两个 IOBUF
+yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和两个 IOBUF
 ```
 
 ## 总线时序
@@ -89,7 +104,7 @@ yosys -s tests/synth.ys                # 可选，检查 7 系列综合结果和
 
 ### 用一次连续读取回距离
 
-[ST 平台层](examples/vl53l0x/vl53l0x_platform.c) 从 `0x14` 连读 12 字节。前 11 个数据字节后由主机应答，最后一个字节后发 NACK。末两字节 D10、D11 按大端组合，图中 `0x01 0x2C` 即 **300 mm**。样本来自仿真从机，应用还要检查 ST 的 `RangeStatus`。
+[ST 平台层](software/lib/vl53l0x/vl53l0x_platform.c) 从 `0x14` 连读 12 字节。前 11 个数据字节后由主机应答，最后一个字节后发 NACK。末两字节 D10、D11 按大端组合，图中 `0x01 0x2C` 即 **300 mm**。样本来自仿真从机，应用还要检查 ST 的 `RangeStatus`。
 
 ![从结果寄存器连续读取 12 字节，最终两个字节组成 300 mm](docs/timing/burst.svg)
 
@@ -107,9 +122,9 @@ yosys -s tests/synth.ys                # 可选，检查 7 系列综合结果和
 
 ![AXI4-Lite 寄存器连接连续收发状态机和开漏端口，内部 divider 输出时钟使能](docs/figures/core.svg)
 
-[AXI 包装层](hdl) 把软件命令交给 [i2c_master](src/i2c_master.v)。[divider](src/divider.v) 产生使能脉冲，所有寄存器使用同一时钟。[top](src/top.v) 只拉低或释放总线，并对两个输入各做两级同步，因此主机能等待从机释放 SCL。
+[AXI 包装层](hardware/ip/i2c_wyf/rtl/axi) 把软件命令交给 [i2c_master](hardware/ip/i2c_wyf/rtl/i2c_master.v)。[divider](hardware/ip/i2c_wyf/rtl/divider.v) 产生使能脉冲，所有寄存器使用同一时钟。[i2c_burst_top](hardware/ip/i2c_wyf/rtl/i2c_burst_top.v) 只拉低或释放总线，并对两个输入各做两级同步，因此主机能等待从机释放 SCL。
 
-**只用 Verilog 时**，加入 [src](src) 里的三个 `.v` 文件，以 `i2c_burst_top` 为入口。同步释放复位，空闲时用 `en` 上升沿锁存参数。`length` 填 1–16，128 位数据总线的低 8 位存第一个字节，`recover=1` 选择总线清除。`status[4:0]` 对应[寄存器表](#寄存器表)。兼容入口 `top` 固定传输一个字节，将线路错误和总线超时合并到 bit 3。其他板卡可从 [XDC 模板](src/i2c_wyf_v2_0.xdc) 开始填写。
+**只用 Verilog 时**，从 [rtl](hardware/ip/i2c_wyf/rtl) 加入 `divider.v`、`i2c_master.v` 和 `i2c_burst_top.v`，以 `i2c_burst_top` 为入口。同步释放复位，空闲时用 `en` 上升沿锁存参数。`length` 填 1–16，128 位数据总线的低 8 位存第一个字节，`recover=1` 选择总线清除。`status[4:0]` 对应[寄存器表](#寄存器表)。使用单字节兼容接口时再加入 [top.v](hardware/ip/i2c_wyf/rtl/top.v)。`top` 固定传输一个字节，将线路错误和总线超时合并到 bit 3。其他板卡可从 [XDC 模板](hardware/ip/i2c_wyf/constraints/i2c_wyf_v2_0.xdc) 开始填写。
 
 <details>
 <summary><strong>展开对照写入与读取的状态机</strong></summary>
@@ -148,22 +163,22 @@ yosys -s tests/synth.ys                # 可选，检查 7 系列综合结果和
 - **释放复位。** `XSHUT` 低有效。若模块已有合适上拉可不外接，否则按模块说明将它拉到传感器允许的高电平，不能浮空。示例用轮询，`GPIO1` 可不接。
 - **准备下载。** 断电时将 `JP4` 设为 JTAG，`JP2` 保持断开以使用级联 JTAG，`JP5` 按实际供电来源选择。用数据线连接电脑与 `J14`（USB-JTAG/UART）。详见 [Digilent 板卡手册 §3、§6](https://digilent.com/reference/_media/reference/programmable-logic/pynq-z1/pynq-rm.pdf#page=7)。
 
-**双路可选。** 第二颗模块的 SCL 接 D10（T16），SDA 接 D11（R17），另接供电和地。两路都要核对上拉，避免与已有扩展板冲突。两颗器件都使用默认地址 `0x29`，信号线相互独立。约束见 [second.xdc](examples/pynq-z1/second.xdc)。
+**双路可选。** 第二颗模块的 SCL 接 D10（T16），SDA 接 D11（R17），另接供电和地。两路都要核对上拉，避免与已有扩展板冲突。两颗器件都使用默认地址 `0x29`，信号线相互独立。约束见 [second.xdc](hardware/boards/pynq-z1/second.xdc)。
 
 ### 脚本建工程
 
 先给 Vivado 安装 [PYNQ-Z1 板卡文件](https://github.com/cathalmccabe/pynq-z1_board_files)，确认 Boards 列表可选 PYNQ-Z1。打开 Vivado 命令环境，在仓库根目录任选一条命令。第一次上板建议先用 100 kHz 和单路。
 
 ```bash
-vivado -mode batch -source scripts/pynq_z1.tcl -tclargs project 100000 1
-vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof_dual
+vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs project 100000 1
+vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs build 400000 2 build/tof_dual
 ```
 
-[脚本](scripts/pynq_z1.tcl) 参数依次是动作、SCL 频率（1000–400000 Hz）、总线数（1 或 2）和可选的新输出目录。默认目录为 `build/pynq_z1_<频率>_<总线数>`，已有目录不会被覆盖。
+[脚本](hardware/boards/pynq-z1/create_project.tcl) 参数依次是动作、SCL 频率（1000–400000 Hz）、总线数（1 或 2）和可选的新输出目录。默认目录为 `build/pynq_z1_<频率>_<总线数>`，已有目录不会被覆盖。
 
 - `project` 创建 `tof.xpr`、BD、顶层和约束。打开工程复核接线后，从[生成比特流](#生成比特流与导出硬件)继续，跳过已完成的建顶层与添加约束步骤。
 - `build` 继续执行实现、生成比特流并检查时序，输出 `io.rpt`、`timing.rpt` 和含比特流的 `tof.xsa`。检查报告后从[创建裸机应用](#创建裸机应用)继续。脚本使用 100 MHz FCLK，两路基地址分别为 `0x43C00000` 和 `0x43C10000`。
-- 以下是手工搭建步骤，也可用来核对脚本结果。当前 [Tcl 测试](tests/vivado_smoke.tcl) 使用模拟命令，Vivado 实际实现与 Vitis 下载仍需本机验证。
+- 以下是手工搭建步骤，也可用来核对脚本结果。当前 [Tcl 测试](tests/hardware/vivado_smoke.tcl) 使用模拟命令，Vivado 实际实现与 Vitis 下载仍需本机验证。
 
 ### 创建硬件工程
 
@@ -179,7 +194,7 @@ vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof
 
 ### 配置与连接自定义 IP
 
-1. 在 **Settings → IP → Repository** 添加包含 [component.xml](component.xml) 的**仓库根目录**，刷新 IP Catalog。回到 BD，添加 `xilinx.com:user:i2c_wyf:2.0`。旧工程先在 **Report IP Status** 中升级 IP 并重新生成输出产品。
+1. 在 **Settings → IP → Repository** 添加 **`hardware/ip/i2c_wyf`**，确认该目录下有 [component.xml](hardware/ip/i2c_wyf/component.xml)，刷新 IP Catalog。回到 BD，添加 `xilinx.com:user:i2c_wyf:2.0`。旧工程先在 **Report IP Status** 中升级 IP 并重新生成输出产品。
 2. 双击 `i2c_wyf_0`，在 **I2C controller** 页将 `CLK_HZ` 从默认的 `125000000` 改为 **`100000000`**，`I2C_HZ` 设 **`100000`**。前者应等于 `s00_axi_aclk` 的实际频率，支持 10–250 MHz，后者支持 1–400 kHz。高速配置前先核对从机规格和实测上升时间。AXI 数据宽度 32 位、本地地址宽度 12 位，保持默认。
 3. 运行 **Run Connection Automation**，选择 `i2c_wyf_0/S00_AXI`，主端选择 `processing_system7_0/M_AXI_GP0`，时钟选 `FCLK_CLK0`。允许工具插入 AXI Interconnect 或 SmartConnect，以及 Processor System Reset。
 
@@ -194,14 +209,14 @@ vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof
 | `irq` | 启用 PS7 的 Fabric Interrupts → IRQ_F2P，经过 xlconcat 接入。每路 IP 占一个输入，触发方式为高电平。仅轮询时可留空 |
 | `state[7:0]`、`data_rd[7:0]` | 可留空或在 PL 内接 ILA。无需引到板外 |
 
-双路时添加第二个 IP，复用相同时钟与复位，连接独立的 AXI 互连主端口和 `xlconcat/In1`，外部引脚命名为 `scl_1`、`sda_1`，另加载 [第二路 XDC](examples/pynq-z1/second.xdc)。
+双路时添加第二个 IP，复用相同时钟与复位，连接独立的 AXI 互连主端口和 `xlconcat/In1`，外部引脚命名为 `scl_1`、`sda_1`，另加载 [第二路 XDC](hardware/boards/pynq-z1/second.xdc)。
 
 打开 **Address Editor → Assign All**，为每个实例分配独立的 4 KiB 窗口，记录分配给 `i2c_wyf_0/S00_AXI` 的起始地址。旧工程是 `0x43C00000`，新工程以本次分配结果为准。它与传感器的 I²C 地址 `0x29` 分属两个地址空间。
 
 ### 生成比特流与导出硬件
 
 1. **Validate Design**（F6），检查时钟、复位和地址映射。保存 BD，在 Sources 中右键 `design_1.bd`，执行 **Create HDL Wrapper → Let Vivado manage wrapper and auto-update**，确认 `design_1_wrapper` 为顶层。
-2. **Add Sources → Add or create constraints**，加入 [PYNQ-Z1 专用约束](examples/pynq-z1/i2c.xdc)。文件的有效内容如下，已加入文件就无需再粘贴一次。
+2. **Add Sources → Add or create constraints**，加入 [PYNQ-Z1 专用约束](hardware/boards/pynq-z1/i2c.xdc)。文件的有效内容如下，已加入文件就无需再粘贴一次。
 
    ```tcl
    set_property -dict {PACKAGE_PIN V17 IOSTANDARD LVCMOS33} [get_ports {scl}]
@@ -220,20 +235,21 @@ vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof
 
 | 来源 | 参加编译的文件 | 头文件目录 |
 | --- | --- | --- |
-| [测距程序](examples/vl53l0x) | `main.c`、`vl53l0x.c`、`vl53l0x_platform.c` | `examples/vl53l0x` |
+| [测距应用](software/apps/ranging) | `main.c`，保留同目录的 `board_config.h` | `software/apps/ranging` |
+| [传感器库](software/lib/vl53l0x) | `vl53l0x.c`、`vl53l0x_filter.c`、`vl53l0x_compat.c`、`vl53l0x_platform.c` | `software/lib/vl53l0x` 下的全部头文件 |
 | [ST API 1.0.2](third_party/vl53l0x) | `third_party/vl53l0x/core/src` 下全部 5 个 `.c` | `third_party/vl53l0x/core/inc` |
-| [AXI 驱动](drivers/i2c_wyf_v2_0/src) | BSP 已包含驱动时跳过。否则加入 `i2c_wyf.c` | 同目录的 `i2c_wyf.h` |
+| [AXI 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src) | BSP 已包含驱动时跳过。否则加入 `i2c_wyf.c` | 同目录的 `i2c_wyf.h` |
 
 在 **Properties → C/C++ Build → Settings → ARM v7 gcc compiler** 中配置以下选项，然后 **Build Project**，确认生成 `Debug/tof_demo.elf` 或 `Release/tof_demo.elf`。
 
-- **Directories**　把头文件实际所在的目录加入 `-I`。可直接指向上表的目录，或指向已复制到应用的目录。不要导入 `tests/c` 的模拟 BSP。
+- **Directories**　把头文件实际所在的目录加入 `-I`。可直接指向上表的目录，或指向已复制到应用的目录。不要导入 `tests/firmware/stubs` 的模拟 BSP。
 - **Miscellaneous**　使用 `-std=gnu99`，ST 源码用到了 GNU 宏扩展。
 - **Symbols**　ST 默认按 1.8 V I/O 配置。只有确认**传感器侧**使用 2.8 V I/O 时，才对整个应用定义 `USE_I2C_2V8`，确保 `vl53l0x_api.c` 也能看到。不能只根据 VIN 选择此宏。
-- **首次运行**　保留 [board_config.h](examples/vl53l0x/board_config.h) 的 `WYF_RANGE`，不定义 `WYF_PROFILE`。首次参考校准自动执行，暂时无需白靶或灰靶。
+- **首次运行**　保留 [board_config.h](software/apps/ranging/board_config.h) 的 `WYF_RANGE`，不定义 `WYF_PROFILE`。首次参考校准自动执行，暂时无需白靶或灰靶。
 
 ### 双传感器与滤波
 
-默认程序只启用一路。在双路 XSA 和 BSP 中核对两个基地址后，在 [board_config.h](examples/vl53l0x/board_config.h) 取消第二路定义的注释，或给应用添加如下宏。**不要在单路工程中手填第二个地址试探设备。**
+默认程序只启用一路。在双路 XSA 和 BSP 中核对两个基地址后，在 [board_config.h](software/apps/ranging/board_config.h) 取消第二路定义的注释，或给应用添加如下宏。**不要在单路工程中手填第二个地址试探设备。**
 
 ```c
 #define WYF_SECOND_BASEADDR XPAR_I2C_WYF_1_S00_AXI_BASEADDR
@@ -253,7 +269,7 @@ vivado -mode batch -source scripts/pynq_z1.tcl -tclargs build 400000 2 build/tof
 
 1. **上电检查。** 确认模块已冷启动，XSHUT 为高。接好 `J14` 并上电，在设备管理器的“端口”里找出 USB Serial Port 对应的 COM 号。在串口工具或 Vitis Serial Terminal 里选此端口，设为 **115200、8 数据位、无校验、1 停止位、无流控**，先打开串口。
 2. **下载运行。** 在应用上右键 **Run As → Launch on Hardware**（单应用）。选择板载 JTAG 和 Cortex-A9 #0。第一次在 **Run Configurations → Target Setup** 中核对使用当前 XSA 的比特流并启用 **Program FPGA**，由同平台 FSBL 或 `ps7_init.tcl` 初始化 PS 和 DDR，再下载 `tof_demo.elf`。若使用 Debug 且停在 `main`，按 **F8 / Resume**。详见 [AMD 下载配置](https://docs.amd.com/r/2022.2-English/ug1400-vitis-embedded/Target-Setup-Page)。
-3. **观察输出。** [main.c](examples/vl53l0x/main.c) 在核对 IP 版本、型号和完成初始化后打印 `ready`。`recovered=1` 表示启动时曾成功清除总线。随后输出 CSV 表头和有效样本。以下是输出格式示例，距离随目标变化。
+3. **观察输出。** [main.c](software/apps/ranging/main.c) 在核对 IP 版本、型号和完成初始化后打印 `ready`。`recovered=1` 表示启动时曾成功清除总线。随后输出 CSV 表头和有效样本。以下是输出格式示例，距离随目标变化。
 
 ![串口预期输出示例。ready 表示初始化完成，数据字段依次为传感器序号、原始值和滤波值](docs/figures/serial.svg)
 
@@ -293,7 +309,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 | 现象 | 优先检查 |
 | --- | --- |
 | 只看到 FPGA，找不到 Cortex-A9 | JP2 是否断开、JP4 是否在 JTAG 档，断电调整后再上电。确认 JTAG 驱动正常 |
-| 构建时缺少 `i2c_wyf.h`、基地址宏或驱动符号 | 核对 BSP 是否识别自定义 IP。按上表补齐驱动，按 Address Editor 定义基地址。若见 `*.c` 报错，用最新 [Makefile](drivers/i2c_wyf_v2_0/src/Makefile) 重新生成 BSP |
+| 构建时缺少 `i2c_wyf.h`、基地址宏或驱动符号 | 核对 BSP 是否识别自定义 IP。按上表补齐驱动，按 Address Editor 定义基地址。若见 `*.c` 报错，用最新 [Makefile](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/Makefile) 重新生成 BSP |
 | 串口空白或乱码 | 先看是否停在 `main`，再检查数据线、COM 占用、115200 8N1、UART0 引脚和 BSP 的 `stdout` |
 | `rc=-5` | 检查是否下载了对应比特流，核对 AXI 基地址、100 MHz 时钟、复位释放和轮询上限 |
 | `rc=-3` 或 `STATUS=0x06` | 从机未应答。先核对 D8 和 D9、共地、上拉、XSHUT、7 位地址 `0x29` |
@@ -341,9 +357,9 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 **边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
 
-- [C 驱动](drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
-- [Zynq 中断示例](examples/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。
-- **从旧版升级**　使用新版封装、约束、驱动重新生成比特流、XSA 和 BSP。保留了原单字节调用方式。`I2C_WYF_CheckVersion` 用于识别旧 IP。请勿混用两版的文件，详见[迁移说明](代码备份/README.md)。
+- [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
+- [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。
+- **从旧版升级**　使用新版封装、约束、驱动重新生成比特流、XSA 和 BSP。保留了原单字节调用方式。`I2C_WYF_CheckVersion` 用于识别旧 IP。请勿混用两版的文件，详见[迁移说明](docs/migration.md)。
 
 ## 初始化与校准
 
@@ -351,9 +367,9 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 ![冷启动后先 DataInit、StaticInit，再管理或恢复 SPAD，执行 VHV 与相位校准](docs/figures/boot.svg)
 
-[初始化代码](examples/vl53l0x/vl53l0x.c) 从器件 NVM 读取参考信息，加载 ST 调优表，配置数据就绪中断和测量质量检查。没有用户参数时保留出厂偏移、关闭串扰补偿。即使恢复了参数，每次冷启动也会重做温度相关的 VHV 和相位校准。
+[初始化代码](software/lib/vl53l0x/vl53l0x.c) 从器件 NVM 读取参考信息，加载 ST 调优表，配置数据就绪中断和测量质量检查。没有用户参数时保留出厂偏移、关闭串扰补偿。即使恢复了参数，每次冷启动也会重做温度相关的 VHV 和相位校准。
 
-| [board_config.h](examples/vl53l0x/board_config.h) 的 `WYF_MODE` | 适用场景 | 程序行为 |
+| [board_config.h](software/apps/ranging/board_config.h) 的 `WYF_MODE` | 适用场景 | 程序行为 |
 | --- | --- | --- |
 | `WYF_RANGE` | 首次上板或正常使用 | 自动初始化，循环测距，可加载本机 `WYF_PROFILE` |
 | `WYF_OFFSET` | 已摆好白色参考靶 | 默认 100 mm，采集 50 次，输出带偏移的参数 |
@@ -376,7 +392,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 ### 在自己的应用中读取距离
 
-保留原来的 [VL53L0X_Init 和 VL53L0X_ReadSingle](examples/vl53l0x/vl53l0x.h) 接口。每次传感器硬复位后只初始化一次。使用已保存参数时，将初始化调用换成 `VL53L0X_InitWithProfile(base, &saved)`。
+保留原来的 [VL53L0X_Init 和 VL53L0X_ReadSingle](software/lib/vl53l0x/vl53l0x.h) 接口。每次传感器硬复位后只初始化一次。使用已保存参数时，将初始化调用换成 `VL53L0X_InitWithProfile(base, &saved)`。
 
 ```c
 #include "vl53l0x.h"
@@ -395,7 +411,7 @@ int run_sensor(UINTPTR base)
 }
 ```
 
-[平台层](examples/vl53l0x/vl53l0x_platform.c) 将 1–16 字节的连续访问保留在同一笔事务中。单次测量完成后读取稳定的结果块，再清中断。距离仍按大端组合，`0x01 0x2C` 表示 **300 mm**。应用只接收 ST API 的 `RangeStatus == 0`，异常时不覆盖上一次读数。上述兼容接口面向单路。双路示例为每颗传感器分配独立的 `VL53L0X_Context`，使用 `VL53L0X_Open` 和 `VL53L0X_Sample`，调用需串行化。
+[平台层](software/lib/vl53l0x/vl53l0x_platform.c) 将 1–16 字节的连续访问保留在同一笔事务中。单次测量完成后读取稳定的结果块，再清中断。距离仍按大端组合，`0x01 0x2C` 表示 **300 mm**。应用只接收 ST API 的 `RangeStatus == 0`，异常时不覆盖上一次读数。上述兼容接口面向单路。双路示例为每颗传感器分配独立的 `VL53L0X_Context`，使用 `VL53L0X_Open` 和 `VL53L0X_Sample`，调用需串行化。
 
 > **验证范围**　测试链接了实际 ST 核心和本项目平台层，模拟器提供寄存器与中断响应。它能检查校准顺序、参数换算及错误路径。板级电气时序、真实光学误差和最终盖板的补偿效果仍需实测。
 
@@ -403,4 +419,4 @@ int run_sensor(UINTPTR base)
 
 ---
 
-[工程图集与早期实验数据](图片/README.md) · [上板排查](#上板排查) · [返回上板指南](#接入开发板)
+[工程图集与早期实验数据](docs/gallery.md) · [上板排查](#上板排查) · [返回上板指南](#接入开发板)

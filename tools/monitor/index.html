@@ -1,50 +1,93 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VL53L0X · 测距监视器</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="protocol.js"></script>
-<script defer src="monitor.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VL53L0X · 测距监视器</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="protocol.js"></script>
+  <script defer src="sources.js"></script>
+  <script defer src="chart.js"></script>
+  <script defer src="monitor.js"></script>
 </head>
+
 <body>
-<main>
-<header>
-  <div class="brand"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-    <rect x="2" y="2" width="44" height="44" rx="13"/><circle cx="14" cy="24" r="2" fill="currentColor"/>
-    <path d="M20 17Q26 24 20 31 M25 12Q36 24 25 36 M36 10V38"/></svg>
-    <div><small>PYNQ-Z1 &nbsp; / &nbsp; I²C MASTER &nbsp; v2.0</small><h1>VL53L0X 测距监视器</h1></div>
-  </div>
-  <div class="actions"><button id="demo">演示数据</button><button id="connect" class="primary">连接串口</button></div>
-</header>
-<section class="toolbar">
-  <strong id="mode" role="status">未连接</strong>
-  <span>115200 &nbsp;·&nbsp; 8N1</span>
-  <div class="spacer"></div>
-  <label for="channel">传感器</label>
-  <select id="channel"><option value="0">0　D8 / D9</option><option value="1">1　D10 / D11</option></select>
-</section>
-<section class="stats">
-  <div><span class="mint">滤波距离</span><strong id="filtered">—</strong> mm</div>
-  <div><span class="blue">原始距离</span><strong id="raw">—</strong> mm</div>
-  <div><span>有效样本</span><strong id="count">0</strong> 次</div>
-  <div><span>无效样本</span><strong id="invalid">0</strong> 次</div>
-</section>
-<section class="plot">
-  <div class="heading"><h2>距离曲线</h2><span>最近 120 次采样</span>
-    <div class="spacer"></div>
-    <span class="key blue">原始</span><span class="key mint">滤波</span><button id="freeze" aria-pressed="false">暂停显示</button></div>
-  <canvas id="chart" role="img" aria-label="按样本序号显示的原始距离与滤波距离，单位毫米"></canvas>
-  <p id="note">连接开发板，或使用演示数据预览曲线。无效样本显示为断点。</p>
-</section>
-<footer>
-  <span id="storage">本地记录 · 每路保留最近 5000 次采样</span>
-  <div class="spacer"></div>
-  <button id="reset">清空</button><button id="save" disabled>导出 CSV</button>
-</footer>
-<details><summary>连接说明与最近的设备消息</summary>
-<p>使用桌面版 Chrome 或 Edge 打开本地页面，关闭其他占用串口的终端。选择 J14 对应的串口，再启动板上程序。暂停显示时仍会采集数据，切换数据来源将清空本页缓存。导出包含两路数据和无效状态。</p>
-<pre id="log"></pre></details>
-</main>
-</body></html>
+  <main>
+    <header>
+      <div class="brand">
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none"
+             stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+          <rect x="2" y="2" width="44" height="44" rx="13"/>
+          <circle cx="14" cy="24" r="2" fill="currentColor"/>
+          <path d="M20 17Q26 24 20 31 M25 12Q36 24 25 36 M36 10V38"/>
+        </svg>
+        <div>
+          <small>PYNQ-Z1 &nbsp; / &nbsp; I²C MASTER &nbsp; v2.0</small>
+          <h1>VL53L0X 测距监视器</h1>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="demo">演示数据</button>
+        <button id="connect" class="primary">连接串口</button>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <strong id="mode" role="status">未连接</strong>
+      <span>115200 &nbsp;·&nbsp; 8N1</span>
+      <div class="spacer"></div>
+      <label for="channel">传感器</label>
+      <select id="channel">
+        <option value="0">0　D8 / D9</option>
+        <option value="1">1　D10 / D11</option>
+      </select>
+    </section>
+
+    <section class="stats">
+      <div>
+        <span class="mint">滤波距离</span>
+        <strong id="filtered">—</strong> mm
+      </div>
+      <div>
+        <span class="blue">原始距离</span>
+        <strong id="raw">—</strong> mm
+      </div>
+      <div>
+        <span>有效样本</span>
+        <strong id="count">0</strong> 次
+      </div>
+      <div>
+        <span>无效样本</span>
+        <strong id="invalid">0</strong> 次
+      </div>
+    </section>
+
+    <section class="plot">
+      <div class="heading">
+        <h2>距离曲线</h2>
+        <span>最近 120 次采样</span>
+        <div class="spacer"></div>
+        <span class="key blue">原始</span>
+        <span class="key mint">滤波</span>
+        <button id="freeze" aria-pressed="false">暂停显示</button>
+      </div>
+      <canvas id="chart" role="img"
+              aria-label="按样本序号显示的原始距离与滤波距离，单位毫米"></canvas>
+      <p id="note">连接开发板，或使用演示数据预览曲线。无效样本显示为断点。</p>
+    </section>
+
+    <footer>
+      <span id="storage">本地记录 · 每路保留最近 5000 次采样</span>
+      <div class="spacer"></div>
+      <button id="reset">清空</button>
+      <button id="save" disabled>导出 CSV</button>
+    </footer>
+
+    <details>
+      <summary>连接说明与最近的设备消息</summary>
+      <p>使用桌面版 Chrome 或 Edge 打开本地页面，关闭其他占用串口的终端。选择 J14 对应的串口，再启动板上程序。暂停显示时仍会采集数据，切换数据来源将清空本页缓存。导出包含两路数据和无效状态。</p>
+      <pre id="log"></pre>
+    </details>
+  </main>
+</body>
+</html>

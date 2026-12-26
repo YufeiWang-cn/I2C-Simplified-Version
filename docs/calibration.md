@@ -1,6 +1,6 @@
 # VL53L0X 上板与校准指南 · v2.0
 
-[返回 README](../README.md) · [板端配置](../examples/vl53l0x/board_config.h) · [示例入口](../examples/vl53l0x/main.c) · [初始化实现](../examples/vl53l0x/vl53l0x.c)
+[返回 README](../README.md) · [板端配置](../software/apps/ranging/board_config.h) · [示例入口](../software/apps/ranging/main.c) · [初始化实现](../software/lib/vl53l0x/vl53l0x.c)
 
 **首次上板保持 `WYF_RANGE`，先确认距离会随目标移动而变化。** 裸模块出厂已有参考信息和偏移。只有装好最终光学组件并摆好标靶后，才进入专用校准模式。双模块接线和逐颗校准见第 5 节。
 
@@ -33,7 +33,7 @@ sensor=0 invalid RangeStatus=2
 
 ### 采样和滤波
 
-[board_config.h](../examples/vl53l0x/board_config.h) 中的 `WYF_SAMPLE_GAP_MS` 默认值为 100。每轮顺序读完所有可用传感器，程序再等待这段时间。设为 0 可取消额外等待。**实际采样周期还包含每颗传感器的 33 ms 测量预算、I²C 传输和串口输出时间。**
+[board_config.h](../software/apps/ranging/board_config.h) 中的 `WYF_SAMPLE_GAP_MS` 默认值为 100。每轮顺序读完所有可用传感器，程序再等待这段时间。设为 0 可取消额外等待。**实际采样周期还包含每颗传感器的 33 ms 测量预算、I²C 传输和串口输出时间。**
 
 | `WYF_FILTER_MODE` | 主要参数 | 行为 |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ sensor=0 invalid RangeStatus=2
 
 使用最终装配状态，在较暗环境放置约 **88% 反射率白靶**，建议距传感器 100 mm。靶面正对传感器、覆盖视场并保持静止。若受结构限制需要调整距离，选取测距曲线的线性区，并填入实际量得的靶距。参见 [ST UM2039 §2.5.1](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf#page=7)。
 
-1. 在 [board_config.h](../examples/vl53l0x/board_config.h) 将 `WYF_MODE` 设成 `WYF_OFFSET`，核对 `WYF_OFFSET_MM`。此模式忽略旧配置，重新选择参考 SPAD。
+1. 在 [board_config.h](../software/apps/ranging/board_config.h) 将 `WYF_MODE` 设成 `WYF_OFFSET`，核对 `WYF_OFFSET_MM`。此模式忽略旧配置，重新选择参考 SPAD。
 2. 重新编译，传感器硬复位后运行。默认串口提示为 `White target at 100 mm. Keep still.`。**采样立即开始，无须按键确认。**
 3. 把串口中以 `#define WYF_PROFILE` 开头的**整行**复制到配置头文件的预留注释下方。若已有参数，先单独备份，再替换旧行。保存时记录传感器、盖板和校准条件。
 4. 将 `WYF_MODE` 改回 `WYF_RANGE`，重新编译、复位并复测。裸模块没有额外盖板且表现正常时，可在此结束。
@@ -72,7 +72,7 @@ sensor=0 invalid RangeStatus=2
 
 ## 4　参数保存和温度变化
 
-`WYF_PROFILE` 是按顺序初始化 [VL53L0X_Profile](../examples/vl53l0x/vl53l0x.h) 的 C 宏。
+`WYF_PROFILE` 是按顺序初始化 [VL53L0X_Profile](../software/lib/vl53l0x/vl53l0x.h) 的 C 宏。
 
 | 字段 | 解释 |
 | --- | --- |

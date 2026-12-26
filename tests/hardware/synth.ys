@@ -1,0 +1,5 @@
+read_verilog hardware/ip/i2c_wyf/rtl/*.v hardware/ip/i2c_wyf/rtl/axi/*.v
+synth_xilinx -flatten -family xc7 -top i2c_wyf_v2_0
+check -assert
+select -assert-count 2 t:IOBUF
+stat
