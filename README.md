@@ -1,4 +1,4 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.1
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
 [English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出)
@@ -36,7 +36,9 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-已使用 [v2.0 发布包](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0) 的工程，可按[新旧路径对照表](docs/migration.md)更新文件引用。主机接口、寄存器偏移和传感器公开 API 保持兼容。
+**从 v2.0 升级**　v2.0.1 修复了读操作中途复位后的[总线清除](#sda-被拉低时如何恢复)、传感器异常参数处理和监视器的故障显示。IP 仍为 `2.0`，寄存器和 C 接口不变。请重新生成 IP 输出、比特流和 XSA，用本版 ST 源码重建应用。只重编 ELF 无法更新 PL 里的恢复逻辑。
+
+若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
 ## 运行仿真
 
@@ -53,17 +55,20 @@ Windows 安装相同工具并加入 PATH 后，可运行 `py -3 tests/run.py`。
 | 测试 | 检查内容 |
 | --- | --- |
 | [总线仿真](tests/hardware/i2c_tb.sv) | 模拟从机逐位检查地址和数据，在 10、75、100、125 MHz 下覆盖 ACK、各阶段拒答、重复起始、时钟拉伸、总线卡低、复位与恢复 |
-| [连续收发](tests/hardware/burst_tb.sv) | 100 / 400 kHz、逐字节应答、传输中途故障、总线清除与失败后的数据保护 |
+| [连续收发](tests/hardware/burst_tb.sv) | 100 / 400 kHz、逐字节应答、中途复位、首次清除、卡低退出与接收数据保护 |
 | [AXI 仿真](tests/hardware/axi_tb.sv) | 写地址与数据先后到达、字节使能、响应反压，越界与非对齐、收发窗口、完成中断与恢复 |
 | [AXI 驱动](tests/firmware/test_driver.c) 与 [ST 平台层](tests/firmware/test_platform.c) | 检查寄存器访问、大端字节序、边界及首个总线错误 |
-| [VL53L0X 集成测试](tests/firmware/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/firmware/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、无效样本和逐事务故障注入 |
+| [VL53L0X 集成测试](tests/firmware/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/firmware/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、异常 NVM 与时序编码、无效样本和逐事务故障注入 |
 | [时序图校验](tests/hardware/timing.py) | 解码仿真引脚记录，逐一核对字节、应答和四张 SVG |
+| [AXI 示例](hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v) | 使用同一套 IP 源码做读写回环，注入未知位确认比较器能报错 |
 
 ```bash
 python3 tests/run.py --vcd             # 用 GTKWave 打开 build/i2c.vcd
 python3 tests/run.py --update-figures  # 根据默认配置的最新波形重绘四张图
 yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和两个 IOBUF
 ```
+
+[完整验证步骤](docs/verification.md)还包括 C 运行时检查、Vivado 示例脚本、无界面浏览器和文档链接检查。
 
 ## 总线时序
 
@@ -112,9 +117,11 @@ yosys -s tests/hardware/synth.ys       # 可选，检查 7 系列综合结果和
 
 ### SDA 被拉低时如何恢复
 
-仅在确认独占总线后调用 `I2C_WYF_Recover(base, polls)`。空闲时直接完成。若 SDA 卡低，主机最多发 9 个 SCL 脉冲，检测到 SDA 释放就生成 STOP。下图中从机在第 3 拍释放。SDA 仍低时报告 `LINE_ERROR`，SCL 持续低则报告 `BUS_TIMEOUT`。参见 [NXP UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19)。
+仅在确认独占总线后调用 `I2C_WYF_Recover(base, polls)`。两线空闲时直接完成，不产生脉冲。若 SCL 已释放、SDA 仍低，主机保持 SDA 释放，**完整发出 9 个恢复时钟**。第 9 拍 SDA 为高时再产生 STOP，并等待总线空闲。STOP 所需的 SCL 上升沿单独计数。SDA 仍低时报告 `LINE_ERROR`，SCL 持续低则报告 `BUS_TIMEOUT`。参见 [NXP UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19)。
 
-![SDA 在第三个恢复时钟释放，主机随后产生 STOP](docs/timing/clear.svg)
+![读取 0x40 时主机复位，恢复期间 SDA 先高后低，发满 9 个时钟后再生成 STOP](docs/timing/clear.svg)
+
+**为什么要发满 9 拍？** 图中从机正在发送 `0x40`。主机复位后，第 1 个恢复时钟读到的高电平是数据位 `1`，下一位又变为 `0`。若立即发 STOP，从机仍可能拉低 SDA。发满 9 拍后，本例第一次清除就能完成，`STATUS=0x02`。
 
 应用仅在首次读型号 ID 遇到硬件总线超时或线路错误时尝试一次清除和重读。写操作出错时，从机可能已经接收了部分数据，程序不会自动重放。若仍失败，请先检查接线，再按模块规格复位。
 
@@ -249,7 +256,7 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 
 ### 双传感器与滤波
 
-默认程序只启用一路。在双路 XSA 和 BSP 中核对两个基地址后，在 [board_config.h](software/apps/ranging/board_config.h) 取消第二路定义的注释，或给应用添加如下宏。**不要在单路工程中手填第二个地址试探设备。**
+默认程序只启用一路。在双路 XSA 和 BSP 中核对两个基地址后，在 [board_config.h](software/apps/ranging/board_config.h) 删去下列定义前的 `//`，或在应用的预处理器设置中定义同名宏。**不要在单路工程中手填第二个地址试探设备。**
 
 ```c
 #define WYF_SECOND_BASEADDR XPAR_I2C_WYF_1_S00_AXI_BASEADDR
@@ -300,7 +307,8 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 
 - **没有开发板**　点击“演示数据”查看两路模拟曲线。下图来自该模式，不能用于评价实测精度。
 - **连接开发板**　关闭占用同一端口的串口终端，结束演示，点击“连接串口”，选择板载 USB UART。选择通道可比较原始值与滤波值，旧版 `Distance: 300 mm` 输出也可读取。
-- **记录结果**　曲线显示最近 120 次采样，无效值留空。暂停显示时仍会采集，每路最多保留最近 5000 条。导出 CSV 含序号、通道、原始距离、滤波距离和状态。清空或开始新会话前先导出。
+- **通道与故障**　新串口会话自动选择首条采样所在的通道，也可手动切换。某路报告 `failed at` 后，该路隐藏旧距离，保留历史记录。另一路可继续接收数据。重新收到该路的 `ready` 后会提示等待采样，收到新样本后才显示距离。[查看模拟故障界面](docs/figures/monitor-fault.png)。
+- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。清空时如果只收到半行，会丢弃该行余下的内容。暂停显示时仍会采集，每路最多保留最近 5000 条。导出 CSV 含序号、通道、原始距离、滤波距离和状态。清空或开始新会话前先导出。
 
 ![本地双路测距监视器，演示数据，蓝色是原始距离，青色是滤波距离](docs/figures/monitor.png)
 
@@ -317,6 +325,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 | `rc=-6` 或 `STATUS` 的 bit 4 置位 | 检查发送高电平时 SDA 是否被外部持续拉低，以及总线清除后 SDA 是否释放 |
 | `rc=-8` | IP 版本不匹配。使用本次生成的 XSA 和 v2.0 驱动，检查 `VERSION` |
 | `rc=-10` | 型号 ID 错误。对照[读时序](docs/timing/read.svg)，确认 `0xC0` 读回 `0xEE` |
+| `StaticInit` 或其他初始化阶段出现 `rc=-16, ST=-50` 或 `rc=-17, ST=-4` | 检查参考 SPAD 数和时序寄存器读回值，排查硬复位、供电和总线完整性。详见[故障表](docs/calibration.md#6-排查失败阶段) |
 | `rc=-11`、`rc=-13` 或 `invalid RangeStatus` | 记录失败阶段、`ST` 或 `RangeStatus`，按[故障表](docs/calibration.md)排查复位、中断清除和光学条件 |
 
 <details>
@@ -347,7 +356,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 | `0x20` | IRQ_PENDING | R/W1C | bit 0 表示有完成事件，写 1 确认。屏蔽时也保留事件 |
 | `0x24` | RECOVER | W | 空闲时写 1 发起总线清除，读回 0 |
 | `0x28` | RX | R | bits 7:0，最近一次成功读取的首字节 |
-| `0x2C` | VERSION | R | v2.0 返回 `0x00020000` |
+| `0x2C` | VERSION | R | IP 2.0 返回 `0x00020000`，无法区分工程补丁版本 |
 | `0x40–0x4C` | TX_BUFFER | R/W | 4 个 32 位字，第一个传输字节放在 `0x40[7:0]` |
 | `0x50–0x5C` | RX_BUFFER | R | 同一打包顺序，STOP 成功后一次提交整块数据 |
 
@@ -365,7 +374,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 **首次上板保持默认 `WYF_RANGE` 即可。** 让 XSHUT 保持高电平，先给模块上电或硬复位，再启动程序。串口显示 `sensor=0 ready` 后，程序会循环执行单次测距，只在 ST 返回有效样本时打印毫米数。
 
-![冷启动后先 DataInit、StaticInit，再管理或恢复 SPAD，执行 VHV 与相位校准](docs/figures/boot.svg)
+![初始化时检查 NVM 和时序参数，通过后管理或恢复 SPAD，执行 VHV 与相位校准](docs/figures/boot.svg)
 
 [初始化代码](software/lib/vl53l0x/vl53l0x.c) 从器件 NVM 读取参考信息，加载 ST 调优表，配置数据就绪中断和测量质量检查。没有用户参数时保留出厂偏移、关闭串扰补偿。即使恢复了参数，每次冷启动也会重做温度相关的 VHV 和相位校准。
 
@@ -374,6 +383,8 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 | `WYF_RANGE` | 首次上板或正常使用 | 自动初始化，循环测距，可加载本机 `WYF_PROFILE` |
 | `WYF_OFFSET` | 已摆好白色参考靶 | 默认 100 mm，采集 50 次，输出带偏移的参数 |
 | `WYF_XTALK` | 已装最终盖板，完成偏移校准 | 按实测灰靶距离采集 50 次，输出包含串扰的参数 |
+
+模式名拼写错误会在编译时被拦截。校准程序只访问主基地址，双路请[逐颗标定](docs/calibration.md#5-两颗传感器分别校准)。
 
 **[按步骤完成白靶、灰靶校准并保存参数 →](docs/calibration.md)**　两项校准都要先摆好标靶再启动。项目默认从 50 次原始测量中筛选有效样本，要求至少 40 个读数落在有效距离中位数 ±20 mm 内。这是可调的项目策略，不能替代靶距核对。把串口输出的一行 `#define WYF_PROFILE ...` 保存进配置头文件，切回 `WYF_RANGE` 后重新编译。示例不写传感器 NVM，也不会自动写开发板 Flash。
 

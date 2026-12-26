@@ -1,8 +1,22 @@
 # 工程迁移
 
-## 从 v2.0 发布包切换到当前目录
+## 从 v2.0 升级到 v2.0.1
 
-[原始 v2.0 版本](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/v2.0) 保留发布时的布局。当前分支整理了目录并拆分模块，IP 仍是 `xilinx.com:user:i2c_wyf:2.0`。已部署的 v2.0 固件和硬件可以继续使用。
+先看仓库根目录。若已有 `hardware/` 和 `software/`，你使用的是[重构版 v2.0](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/482a9c60a59f405a7d1bf1cb0b9f216054ca83fc) 的布局，直接更新以下三项即可。
+
+1. **Vivado**　刷新 [IP 目录](../hardware/ip/i2c_wyf)，检查 [component.xml](../hardware/ip/i2c_wyf/component.xml) 的 `coreRevision` 为 `2`，核对工程引用的源文件，重新生成输出产品、比特流和 XSA。IP 仍为 `xilinx.com:user:i2c_wyf:2.0`，`VERSION=0x00020000` 只能确认接口兼容，不能判断是否含本次总线清除修复。
+2. **Vitis**　更新平台硬件描述，清理并重建 BSP 和应用。同步替换[项目库](../software/lib/vl53l0x)和 [ST 核心](../third_party/vl53l0x)，把本机的基地址、滤波和校准定义合并到新版 [board_config.h](../software/apps/ranging/board_config.h)。重新配置 FPGA 并下载新 ELF。
+3. **串口监视器**　先导出需要的 CSV，更新整个 [tools/monitor](../tools/monitor) 并刷新页面。串口格式不变。
+
+### 使用 IP 自带示例时
+
+- [AXI 仿真](../hardware/ip/i2c_wyf/example_designs/bfm_design/design.tcl) 在独立仿真文件集中运行自带的 100 MHz 激励。无需额外的厂商 BFM 或生成的地址头文件。
+- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，保存并试写 TX0，检查读回后恢复原值。请勿与其他访问同一 IP 的程序并行运行。
+- 以上两项均为独立的寄存器示例。按[测距上板流程](../README.md#接入开发板)搭建的 PS 工程无需执行这些脚本。
+
+## 从重构前的目录迁移
+
+仅当根目录还存在 `examples/` 和 `component.xml` 时，才需要下表。[最初的 v2.0 源码（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) 固定指向重构前的提交。当前 `v2.0` 标签对应重构版 `482a9c6`。
 
 | 原路径 | 当前入口 | 迁移操作 |
 | --- | --- | --- |
@@ -18,7 +32,7 @@
 
 ### Vitis 源文件清单
 
-把旧工程中复制的 `vl53l0x.c` 和 `vl53l0x_platform.c` 替换为同一版本的下列文件。保留 [ST 依赖](../third_party/vl53l0x) 的 5 个核心源文件。完整导入步骤见[创建裸机应用](../README.md#创建裸机应用)。
+把旧工程中复制的 `vl53l0x.c` 和 `vl53l0x_platform.c` 替换为同一版本的下列文件。使用本次发布的 [ST 依赖](../third_party/vl53l0x) 的 5 个核心源文件。完整导入步骤见[创建裸机应用](../README.md#创建裸机应用)。
 
 - [vl53l0x.c](../software/lib/vl53l0x/vl53l0x.c) 负责初始化、参考和标靶校准、单次测距。
 - [vl53l0x_filter.c](../software/lib/vl53l0x/vl53l0x_filter.c) 维护每路滤波状态，只接收有效测量值。

@@ -1,11 +1,11 @@
 
-proc create_ipi_design { offsetfile design_name } {
+proc i2c_wyf_create_debug_design {design_name} {
 
 	create_bd_design $design_name
-	open_bd_design $design_name
 
 	# Create and configure Clock/Reset
 	create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz sys_clk_0
+	set_property CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 100.000 [get_bd_cells sys_clk_0]
 	create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset sys_reset_0
 
 	#check if current_board is set, if true - figure out required clocks.
@@ -27,7 +27,7 @@ proc create_ipi_design { offsetfile design_name } {
 				set external_reset_port [get_property NAME $external_rst]
 			}
 		} else {
-			send_msg "ptgen 51-200" WARNING "No reset interface found in current_board, Users may need to specify the location constraints manually."
+			puts "WARNING: No board reset found. Add the reset pin constraints manually."
 		}
 
 		# check for differential clock, exclude any special clocks which has TYPE property.
@@ -53,12 +53,12 @@ proc create_ipi_design { offsetfile design_name } {
 				}
 				set is_board_clock_found 1
 			} else {
-				send_msg "ptgen 51-200" WARNING "No clock interface found in current_board, Users may need to specify the location constraints manually."
+				puts "WARNING: No board clock found. Set the input clock and pin constraints manually."
 			}
 		}
 
 	} else {
-		send_msg "ptgen 51-201" WARNING "No board selected in current_project. Users may need to specify the location constraints manually."
+		puts "WARNING: No board selected. Set the input clock and pin constraints manually."
 	}
 
 	#if there is no corresponding board interface found, assume constraints will be provided manually while pin planning.
@@ -86,6 +86,7 @@ proc create_ipi_design { offsetfile design_name } {
 
 	# Create instance: i2c_wyf_0, and set properties
 	set i2c_wyf_0 [ create_bd_cell -type ip -vlnv xilinx.com:user:i2c_wyf:2.0 i2c_wyf_0 ]
+	set_property CONFIG.CLK_HZ 100000000 $i2c_wyf_0
 
 	# Create instance: jtag_axi_0, and set properties
 	set jtag_axi_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:jtag_axi jtag_axi_0 ]
@@ -115,26 +116,24 @@ proc create_ipi_design { offsetfile design_name } {
 	# Auto assign address
 	assign_bd_address
 
-	# Copy all address to i2c_wyf_v2_0_include.tcl file
-	set bd_path [file join [get_property DIRECTORY [current_project]] [current_project].srcs [current_fileset] bd]
-	upvar 1 $offsetfile offset_file
-	set offset_file [file join $bd_path i2c_wyf_v2_0_include.tcl]
-	set fp [open $offset_file "w"]
-	puts $fp "# Configuration address parameters"
-
-	set offset [get_property OFFSET [get_bd_addr_segs /jtag_axi_0/Data/SEG_i2c_wyf_0_S00_AXI_* ]]
-	puts $fp "set s00_axi_addr ${offset}"
-
-	close $fp
+	# This example has one mapped slave. Pass its address explicitly, so
+	# another generated design cannot overwrite a shared address file.
+	set mapped [get_bd_addr_segs -of_objects [get_bd_addr_spaces jtag_axi_0/Data]]
+	if {[llength $mapped] != 1} {error "Expected one mapped JTAG AXI peripheral"}
+	return [get_property OFFSET $mapped]
 }
 
-# Set IP Repository and Update IP Catalogue 
-set ip_path [file dirname [file normalize [get_property XML_FILE_NAME [ipx::get_cores xilinx.com:user:i2c_wyf:2.0]]]]
-set hw_test_file [file join $ip_path example_designs debug_hw_design i2c_wyf_v2_0_hw_test.tcl]
+# Resolve the repository before querying IP definitions in a fresh project.
+set example_dir [file dirname [file normalize [info script]]]
+set ip_path [file normalize [file join $example_dir .. ..]]
+set hw_test_file [file join $example_dir i2c_wyf_v2_0_hw_test.tcl]
+foreach path [list [file join $ip_path component.xml] $hw_test_file] {
+	if {![file isfile $path]} {error "Missing debug example input: $path"}
+}
 
-set repo_paths [get_property ip_repo_paths [current_fileset]] 
+set repo_paths [get_property ip_repo_paths [current_project]]
 if { [lsearch -exact -nocase $repo_paths $ip_path ] == -1 } {
-	set_property ip_repo_paths [linsert $repo_paths 0 $ip_path] [current_fileset]
+	set_property ip_repo_paths [linsert $repo_paths 0 $ip_path] [current_project]
 	update_ip_catalog
 }
 
@@ -154,22 +153,15 @@ for { set i 1 } { 1 } { incr i } {
 	}
 }
 
-set intf_address_include_file ""
-create_ipi_design intf_address_include_file ${design_name}
-save_bd_design
+set base [i2c_wyf_create_debug_design $design_name]
 validate_bd_design
+save_bd_design
 
 set wrapper_file [make_wrapper -files [get_files ${design_name}.bd] -top -force]
 import_files -force -norecurse $wrapper_file
 
-puts "-------------------------------------------------------------------------------------------------"
-puts "INFO NEXT STEPS : Until this stage, debug hardware design has been created, "
-puts "   please perform following steps to test design in targeted board."
-puts "1. Generate bitstream"
-puts "2. Setup your targeted board, open hardware manager and open new(or existing) hardware target"
-puts "3. Download generated bitstream"
-puts "4. Run generated hardware test using below command, this invokes basic read/write operation"
-puts "   to every interface present in the peripheral : xilinx.com:user:i2c_wyf:2.0"
-puts "   : [list source -notrace $hw_test_file]"
-puts "-------------------------------------------------------------------------------------------------"
+puts "Select ${design_name}_wrapper as top. Verify clock and reset constraints."
+puts "Generate and program this design's bitstream. In Hardware Manager, run:"
+puts [list source -notrace $hw_test_file]
+puts [list i2c_wyf_hw_test $base hw_axi_1]
 

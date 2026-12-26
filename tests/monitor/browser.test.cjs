@@ -33,39 +33,115 @@ async function testDemo(page) {
     await page.waitForFunction(() => document.querySelector("#count").textContent === "0");
 }
 
-async function testSerial(page) {
+async function installSerial(page) {
     await page.evaluate(() => {
         let controller;
         const port = {
             async open(options) {
                 if (options.baudRate !== 115200) throw Error("Unexpected baud rate");
+                window.portClosed = false;
+                this.readable = new ReadableStream({start(c) { controller = c; }});
             },
             async close() {
                 window.portClosed = true;
-            },
-            readable: new ReadableStream({start(c) { controller = c; }})
+            }
         };
         Object.defineProperty(navigator, "serial", {value: {requestPort: async () => port}});
         window.emitChunk = line => controller.enqueue(new TextEncoder().encode(line));
-    });
+        window.unplug = () => controller.close();
 
-    await page.selectOption("#channel", "1");
+        // Record the actual canvas paths. The final two strokes are the raw
+        // and filtered series. M starts a segment, L joins adjacent samples.
+        const ctx = document.querySelector("#chart").getContext("2d");
+        let path = "";
+        window.paths = [];
+        for (const method of ["beginPath", "moveTo", "lineTo", "stroke"]) {
+            const original = ctx[method].bind(ctx);
+            ctx[method] = (...args) => {
+                if (method === "beginPath") path = "";
+                if (method === "moveTo") path += "M";
+                if (method === "lineTo") path += "L";
+                if (method === "stroke") window.paths.push(path);
+                return original(...args);
+            };
+        }
+    });
+}
+
+async function receive(page, text, selector, expected) {
+    await page.evaluate(chunk => window.emitChunk(chunk), text);
+    await page.waitForFunction(([selector, expected]) =>
+        document.querySelector(selector).textContent === expected, [selector, expected]);
+}
+
+async function testSerial(page) {
+    await installSerial(page);
+    assert.equal(await page.inputValue("#channel"), "1");
     await page.click("#connect");
     await page.waitForSelector("[data-type=live]");
-    await page.evaluate(() => {
-        window.emitChunk("1,38");
-        window.emitChunk("7,385\r\n0,100,100\r\n");
-    });
-    await page.waitForFunction(() => document.querySelector("#filtered").textContent === "385");
-    await page.evaluate(() => window.emitChunk("sensor=1 invalid RangeStatus=2\n"));
-    await page.waitForFunction(() => document.querySelector("#invalid").textContent === "1");
+    await page.evaluate(() => window.emitChunk("0,38"));
+    await receive(page, "7,385\r\n0,12", "#filtered", "385");
+    assert.equal(await page.inputValue("#channel"), "0");
+
+    await page.click("#reset");
+    await receive(page, "3,123\r\n0,105,104\n1,200,200\n0,109,108\n", "#raw", "109");
+    assert.equal(await page.textContent("#count"), "2");
+    await receive(page, "sensor=0 invalid RangeStatus=2\n", "#invalid", "1");
     assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, "0,111,110\n0,113,112\n", "#raw", "113");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MLML", "MLML"]);
+
+    await testSensorRecovery(page);
 
     await page.click("#connect");
     await page.waitForSelector("[data-type=offline]");
     assert(await page.evaluate(() => window.portClosed));
     const rows = await exportCsv(page, "vl53l0x-samples.csv");
-    assert.deepEqual(rows.slice(1), ["1,1,387,385,0", "2,0,100,100,0", "3,1,,,2"]);
+    assert.deepEqual(rows.slice(1), [
+        "1,0,105,104,0", "2,1,200,200,0", "3,0,109,108,0", "4,0,,,2", "5,0,111,110,0",
+        "6,0,113,112,0", "7,1,,,4", "8,1,201,201,0", "9,0,119,118,0", "10,1,211,211,0"
+    ]);
+}
+
+async function testSensorRecovery(page) {
+    const failure = "sensor=0 failed at measure (rc=-11, ST=-1). Check setup and reset.\n";
+    const other = "sensor=1 invalid RangeStatus=4\n1,201,201\n";
+    await receive(page, failure + other + "diagnostic\n".repeat(10), "#raw", "—");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.match(await page.textContent("#note"), /传感器 0 已停止.*rc=-11/);
+    assert.doesNotMatch(await page.textContent("#log"), /failed/);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+    await page.selectOption("#channel", "1");
+    await page.waitForFunction(() => document.querySelector("#raw").textContent === "201");
+    await page.selectOption("#channel", "0");
+    await page.waitForSelector("#note[data-state=failed]");
+    assert.equal(await page.textContent("#raw"), "—");
+    await page.evaluate(() => window.emitChunk("sensor=0 ready ID=0xEE recovered=1\n"));
+    await page.waitForSelector("#note[data-state=ready]");
+    assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, "0,119,118\n", "#raw", "119");
+    assert.equal(await page.textContent("#filtered"), "118");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MLMLM", "MLMLM"]);
+
+    // A resumed stream may start with a sample if we missed the ready line.
+    await page.selectOption("#channel", "1");
+    await page.evaluate(() => window.emitChunk("sensor=1 failed at configuration\n"));
+    await page.waitForSelector("#note[data-state=failed]");
+    await receive(page, "1,211,211\n", "#raw", "211");
+    assert.equal(await page.getAttribute("#note", "data-state"), "");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+}
+
+async function testReconnect(page) {
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await page.selectOption("#channel", "0");
+    await receive(page, "1,220,220\n0,99,99\n", "#raw", "99");
+    assert.equal(await page.textContent("#count"), "1");
+    await page.evaluate(() => window.unplug());
+    await page.waitForSelector("[data-type=offline]");
+    assert(await page.evaluate(() => window.portClosed));
+    assert.match(await page.textContent("#note"), /串口已断开/);
 }
 
 async function main() {
@@ -85,8 +161,9 @@ async function main() {
         await page.setViewportSize({width: 378, height: 775});
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
         await testSerial(page);
+        await testReconnect(page);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause/resume, CSV, phone width, synthetic serial stream, disconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, reconnect");
     } finally {
         await browser.close();
     }

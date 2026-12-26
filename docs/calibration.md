@@ -1,8 +1,8 @@
-# VL53L0X 上板与校准指南 · v2.0
+# VL53L0X 上板与校准指南 · v2.0.1
 
 [返回 README](../README.md) · [板端配置](../software/apps/ranging/board_config.h) · [示例入口](../software/apps/ranging/main.c) · [初始化实现](../software/lib/vl53l0x/vl53l0x.c)
 
-**首次上板保持 `WYF_RANGE`，先确认距离会随目标移动而变化。** 裸模块出厂已有参考信息和偏移。只有装好最终光学组件并摆好标靶后，才进入专用校准模式。双模块接线和逐颗校准见第 5 节。
+**首次上板保持 `WYF_RANGE`，先确认距离会随目标移动而变化。** 裸模块出厂已有参考信息和偏移。只有装好最终光学组件并摆好标靶后，才进入专用校准模式。双模块接线和逐颗校准见第 5 节。请直接使用下表中的模式名，拼错时编译将失败。
 
 | `WYF_MODE` | 启动前的准备 | 成功后串口输出 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | `WYF_OFFSET` | 放好白靶，核对 `WYF_OFFSET_MM`，默认 100 mm | 一行带偏移的 `#define WYF_PROFILE`，随后退出 |
 | `WYF_XTALK` | 载入同一颗传感器的偏移参数，放好灰靶，填写 `WYF_XTALK_MM` | 一行包含偏移和串扰补偿的 `#define WYF_PROFILE`，随后退出 |
 
-## 1　上电与首读
+## 1 上电与首读
 
 - 将 SCL、SDA 分别连接到双向开漏端口，确认有上拉、共地，传感器供电稳定后让 XSHUT 保持高电平。检查模块原理图和 FPGA Bank 电压。模块 VIN、排针电平和传感器内部 I/O 电压可能不同。
 - ST 的 `DataInit` 默认使用 1.8 V I/O 配置。若硬件要求传感器侧使用 2.8 V，在应用的编译器预处理选项中加入 `USE_I2C_2V8`，确保它对 `vl53l0x_api.c` 生效。此选项不能替代硬件电平转换。参见 [ST 数据手册 §2.4、§3.9 和 §5.2](https://www.st.com/resource/en/datasheet/vl53l0x.pdf)。
@@ -45,7 +45,7 @@ sensor=0 invalid RangeStatus=2
 
 窗口未满时仅使用已有的有效读数。样本数为偶数时，中位数取中间两项的平均值，结果四舍五入到毫米。若要在自己的程序中使用滤波，先调用 `VL53L0X_Open`，再用 `VL53L0X_SetFilter` 选定配置。新开的上下文默认关闭滤波，示例的 `main.c` 会主动启用上表所选模式。更改滤波配置或成功完成标靶校准后，历史会清空。
 
-## 2　白靶偏移校准
+## 2 白靶偏移校准
 
 使用最终装配状态，在较暗环境放置约 **88% 反射率白靶**，建议距传感器 100 mm。靶面正对传感器、覆盖视场并保持静止。若受结构限制需要调整距离，选取测距曲线的线性区，并填入实际量得的靶距。参见 [ST UM2039 §2.5.1](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf#page=7)。
 
@@ -62,7 +62,7 @@ sensor=0 invalid RangeStatus=2
 
 这些是本项目针对静止标靶选取的默认值，不能识别始终摆错位置的标靶。需要调整时，在**编译 `vl53l0x_api_calibration.c` 的预处理器选项**中定义 `VL53L0X_CAL_MIN_VALID`（1–50）和 `VL53L0X_CAL_TOLERANCE_MM`（0–65535），再重新编译 ST 核心。仅编辑供 `main.c` 使用的 `board_config.h` 不会改变这两个阈值。
 
-## 3　最终盖板的串扰校准
+## 3 最终盖板的串扰校准
 
 保留刚得到的偏移参数。换成约 **17% 反射率灰靶**，在最终盖板和固定气隙下，用普通测距模式从近到远记录多组实际距离和 `raw_mm`。选择测距曲线开始明显低于实际距离、仍随靶距增加且读数稳定的区间。不要用已经回落或频繁报无效的区间。不同装配的最佳距离会变，代码没有预设通用距离。参见 [ST UM2039 图 4 和 §2.6.3](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf#page=9)。
 
@@ -70,7 +70,7 @@ sensor=0 invalid RangeStatus=2
 2. 重新编译、复位并运行。程序加载偏移，关闭旧串扰补偿，打印灰靶距离提示后自动采样。计算结果为零或低于寄存器分辨率时，不会输出新参数。请先复核曲线和环境。
 3. 用串口输出的新 `#define WYF_PROFILE` 替换旧行，切回 `WYF_RANGE`，重新编译并冷启动。用相同的靶面和距离重新记录校正后读数，保留校正前后数据以便比较。
 
-## 4　参数保存和温度变化
+## 4 参数保存和温度变化
 
 `WYF_PROFILE` 是按顺序初始化 [VL53L0X_Profile](../software/lib/vl53l0x/vl53l0x.h) 的 C 宏。
 
@@ -85,7 +85,7 @@ sensor=0 invalid RangeStatus=2
 
 每次启动都重新做温度相关的 VHV 和相位校准。若运行温度相对上次参考校准变化超过 **8 °C**，在两次测量之间调用 `VL53L0X_Refresh(&ctx)`，单模块兼容接口为 `VL53L0X_RefreshReference(base)`。温度判断由板端应用负责。更换模块、盖板或气隙后应重新做整机校准。参见 [ST UM2039 §2.4](https://www.st.com/resource/en/user_manual/um2039-world-smallest-timeofflight-ranging-and-gesture-detection-sensor-application-programming-interface-stmicroelectronics.pdf#page=6)。
 
-## 5　两颗传感器分别校准
+## 5 两颗传感器分别校准
 
 示例使用两路独立的 AXI I²C IP 和两组 SCL/SDA，各自上拉。两颗传感器都保留地址 `0x29`。**不要把同地址的两颗模块直接并到同一总线上。** 程序没有实现通过 XSHUT 逐颗改地址。
 
@@ -99,7 +99,7 @@ sensor=0 invalid RangeStatus=2
 
 **专用校准模式只访问 `I2C_WYF_BASEADDR`。** 即使定义了 `WYF_SECOND_BASEADDR`，校准时也不会切换设备或使用 `WYF_SECOND_PROFILE`。校准程序输出的宏名始终为 `WYF_PROFILE`，故障行的编号始终为 0。每次切换设备时请按物理模块记录结果。
 
-切回 `WYF_RANGE` 后，在配置头文件的注释外添加下列定义，或在应用预处理器中配置同名宏。若默认 IP 0 基地址正确，可省略第一行。
+切回 `WYF_RANGE` 后，确认双路 XSA 和 BSP 已生效。在配置头文件中删去 `WYF_SECOND_BASEADDR` 定义前的 `//`，或在应用预处理器中配置同名宏。若默认 IP 0 基地址正确，可省略第一行。
 
 ```c
 #define I2C_WYF_BASEADDR     XPAR_I2C_WYF_0_S00_AXI_BASEADDR
@@ -108,17 +108,19 @@ sensor=0 invalid RangeStatus=2
 
 两路基地址相同会在启动时被拒绝。任一路均可不提供校准参数，该路将重新选择参考 SPAD 并保留出厂偏移。每颗传感器使用独立的 `VL53L0X_Context` 和滤波历史，依次执行单次测量。某一路初始化或运行时发生总线故障，另一条可用通道会继续测量。串口数据行的首列分别为 0 和 1。
 
-## 6　排查失败阶段
+## 6 排查失败阶段
 
 串口的 `rc` 是本项目返回码，`ST` 是底层 API 状态，两者的数值空间不同。例如 `sensor=0 failed at single range (rc=-3, ST=-20). Check setup and reset.` 表示第 0 颗传感器在单次测距时收到 I²C NACK。收到总线故障、超时或校准失败后，先排除问题，再硬复位受影响的传感器并重新初始化。
 
 | 现象 | 处理 |
 | --- | --- |
-| `IP version`、`rc=-8` | 检查 AXI 基地址、比特流和 BSP。v2.0 要求偏移 `0x2C` 读回 `0x00020000`，不匹配时不会探测传感器 |
+| `IP version`、`rc=-8` | 检查 AXI 基地址、比特流和 BSP。IP 2.0 要求偏移 `0x2C` 读回 `0x00020000`，不匹配时不会探测传感器 |
 | `model ID`、`rc=-10` 或 `rc=-3` | 检查 XSHUT、供电、上拉、地址和寄存器 `0xC0`。正确 ID 为 `0xEE`，`rc=-3` 表示 NACK |
 | `recovered=1`、`bus recovery`、`rc=-4` 或 `rc=-6` | 仅在首次读 ID 遇到硬件总线超时或线路错误时，尝试一次总线清除，成功后重读一次 ID。`recovered=1` 表示该路已经恢复并初始化成功。反复出现时应检查线路 |
 | `rc=-5` | 软件轮询超时，硬件可能仍在工作。程序不会自动重发命令 |
 | `StaticInit`、`rc=-11` | 检查 NVM 访问、传感器是否确实复位和芯片型号。若发生 I²C 错误，优先保留其返回码 |
+| `StaticInit`，`rc=-16, ST=-50` | 若 NVM 的参考 SPAD 数量越界，初始化会停止。先确认是 VL53L0X，硬复位并复读 NVM，检查总线是否读到全 0 或全 1。不要跳过检查强行测距 |
+| `rc=-17, ST=-4` | 参数无效。若在初始化时出现，检查页 0 的 VCSEL 周期（`0x50`、`0x70`）和超时编码（`0x51–0x52`、`0x71–0x72`）。异常值可能出现在设备已 ACK 的传输中 |
 | `SPAD management`、`ST=-50` | 移开紧贴窗口的高反光物体，检查盖板和污渍 |
 | `VHV/phase`、`rc=-11` | 检查电源、时钟、设备就绪和中断清除路径 |
 | `rc=-13` | 中断未能清除。复核总线写入和中断状态 |

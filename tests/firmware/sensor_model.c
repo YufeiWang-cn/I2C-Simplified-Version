@@ -27,6 +27,7 @@ static void reset_device(SensorModel *s)
     s->ambient = 16;
     s->version = I2C_WYF_VERSION_VALUE;
     s->distance_mm = 300;
+    s->nvm_spads = 7; /* Seven non-aperture reference SPADs */
     s->regs[0][0xc0] = 0xee; /* Model ID */
     s->regs[0][0xc2] = 0x10; /* Revision */
     s->regs[1][0x91] = 0x3c; /* Stop variable */
@@ -60,7 +61,7 @@ static void read_nvm(SensorModel *s)
     ++s->nvm_reads;
     memset(&page[0x90], 0, 4);
     switch (page[0x94]) {
-    case 0x6b: page[0x92] = 7; break; /* Seven non-aperture reference SPADs */
+    case 0x6b: page[0x92] = s->nvm_spads; break;
     case 0x24:
     case 0x25:
         if (!s->spad_exact)
@@ -100,7 +101,7 @@ static void start_measurement(SensorModel *s)
         uint16_t rate = (uint16_t)(count * 3U * 128U);
         if (s->spad_exact)
             rate = count == 7 ? 2560 : 2400;
-        put16(&s->regs[1][0xb6], rate);
+        put16(&s->regs[1][0xb6], s->no_reference ? 0 : rate);
         ++s->spad_samples;
         break;
     }
@@ -126,6 +127,8 @@ static int read_byte(SensorModel *s, u8 reg, u8 *value)
 
     uint8_t *r = s->regs[s->page];
     *value = reg == 0xff ? s->page : r[reg];
+    if (s->page == 0 && s->corrupt_reg && s->corrupt_reg == reg)
+        *value = s->corrupt_value;
     if (s->page == 0 && reg == 0 && s->pending) {
         ++s->start_polls;
         if (s->stuck_start || s->start_polls <= s->start_busy)

@@ -1,47 +1,58 @@
-# Runtime Tcl commands to interact with - i2c_wyf_v2_0
+# Source this file in Hardware Manager, then call i2c_wyf_hw_test with
+# the byte base address printed by design.tcl. Only TX0 is written.
+namespace eval i2c_wyf_debug {
+    proc word {raw} {
+        if {![regexp -nocase {^(?:0x)?([0-9a-f]{1,8})$} [string trim $raw] -> digits]} {
+            error "Unexpected AXI data: $raw"
+        }
+        scan $digits %x value
+        return [format %08X $value]
+    }
 
-# Sourcing design address info tcl
-set bd_path [file join [get_property DIRECTORY [current_project]] [current_project].srcs [current_fileset] bd]
-source [file join $bd_path i2c_wyf_v2_0_include.tcl]
-
-# jtag axi master interface hardware name, change as per your design.
-set jtag_axi_master hw_axi_1
-set ec 0
-
-# hw test script
-# Delete all previous axis transactions
-if { [llength [get_hw_axi_txns -quiet]] } {
-	delete_hw_axi_txn [get_hw_axi_txns -quiet]
+    proc access {master address {data ""}} {
+        # Create a unique transaction, then dispose only of that transaction.
+        set name wyf_[pid]_[clock clicks]
+        if {[llength [get_hw_axi_txns -quiet $name]]} {
+            error "AXI transaction name already in use: $name"
+        }
+        set addr [format %08X $address]
+        if {$data eq ""} {
+            create_hw_axi_txn $name $master -type read -address $addr
+        } else {
+            create_hw_axi_txn $name $master -type write -address $addr -data [word $data]
+        }
+        set txn [get_hw_axi_txns $name]
+        set code [catch {
+            run_hw_axi $txn
+            if {$data eq ""} {word [get_property DATA $txn]}
+        } result options]
+        delete_hw_axi_txn $txn
+        if {$code} {return -options $options $result}
+        return $result
+    }
 }
 
-
-# Test all lite slaves.
-set wdata_1 abcd1234
-# Exercise a TX word without writing ENABLE.
-set s00_axi_addr [format %08X [expr {$s00_axi_addr + 0x40}]]
-
-# Test: S00_AXI
-# Create a write transaction at s00_axi_addr address
-create_hw_axi_txn w_s00_axi_addr [get_hw_axis $jtag_axi_master] -type write -address $s00_axi_addr -data $wdata_1
-# Create a read transaction at s00_axi_addr address
-create_hw_axi_txn r_s00_axi_addr [get_hw_axis $jtag_axi_master] -type read -address $s00_axi_addr
-# Initiate transactions
-run_hw_axi r_s00_axi_addr
-run_hw_axi w_s00_axi_addr
-run_hw_axi r_s00_axi_addr
-set rdata_tmp [get_property DATA [get_hw_axi_txn r_s00_axi_addr]]
-# Compare read data
-if { $rdata_tmp == $wdata_1 } {
-	puts "Data comparison test pass for - S00_AXI"
-} else {
-	puts "Data comparison test fail for - S00_AXI, expected-$wdata_1 actual-$rdata_tmp"
-	inc ec
+proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
+    if {![string is entier -strict $base] || $base < 0 ||
+        $base > 0xfffff000 || ($base & 0xfff)} {
+        error "Expected a 4 KiB aligned 32-bit base address, got $base"
+    }
+    set master [get_hw_axis -quiet $master_name]
+    if {[llength $master] != 1} {error "Expected one JTAG AXI master: $master_name"}
+    set version [i2c_wyf_debug::access $master [expr {$base + 0x2c}]]
+    if {$version ne "00020000"} {error "Expected i2c_wyf v2.0, got $version"}
+    set addr [expr {$base + 0x40}]
+    set saved [i2c_wyf_debug::access $master $addr]
+    set expected ABCD1234
+    if {$saved eq $expected} {set expected 5432EDCB}
+    set code [catch {
+        i2c_wyf_debug::access $master $addr $expected
+        set actual [i2c_wyf_debug::access $master $addr]
+        if {$actual ne $expected} {
+            error "AXI readback mismatch: expected $expected, got $actual"
+        }
+    } result options]
+    i2c_wyf_debug::access $master $addr $saved
+    if {$code} {return -options $options $result}
+    puts "PASS i2c_wyf AXI TX0 readback and restore"
 }
-
-# Check error flag
-if { $ec == 0 } {
-	 puts "PTGEN_TEST: PASSED!" 
-} else {
-	 puts "PTGEN_TEST: FAILED!" 
-}
-

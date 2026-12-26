@@ -26,8 +26,13 @@ def block_plot(name):
     clear = name == "clear"
     points, events, samples = transitions(name)
     if clear:
-        if [e for _, e in events] != ["P"] or [b for _, b in samples] != [0, 0, 1, 0]:
-            raise ValueError("Expected three recovery clocks, then STOP")
+        # 0x40 was interrupted on bit 7. Bit 6 is high, but the next
+        # six data bits are low. NACK and one idle clock finish the nine.
+        if (points[0][1:] != (1, 0) or points[-1][1:] != (1, 1) or
+                [e for _, e in events] != ["P"] or
+                [b for _, b in samples] != [1] + [0]*6 + [1, 1, 0] or
+                events[0][0] <= samples[-1][0]):
+            raise ValueError("Expected nine recovery clocks after bit 7 of 0x40, then STOP")
     else:
         if [e for _, e in events] != ["S", "Sr", "P"] or len(samples) != 137:
             raise ValueError("Incorrect block read framing")
@@ -45,7 +50,7 @@ def block_plot(name):
     def x(t):
         return 106 + (t-a) * 1214 / (b-a)
 
-    title = "BUS CLEAR    /    SDA RELEASE" if clear else "BURST READ    /    12 BYTES"
+    title = "BUS CLEAR    /    INTERRUPTED READ" if clear else "BURST READ    /    12 BYTES"
     svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="352" '
            'viewBox="0 0 1360 352" role="img" aria-labelledby="title">',
            f'<title id="title">{title} (digital simulation)</title>',
@@ -65,12 +70,14 @@ def block_plot(name):
     line(32, 65, 1328, 65)
     period = samples[1][0] - samples[0][0]
     if clear:
+        roles = ["BIT 6", "BIT 5", "BIT 4", "BIT 3", "BIT 2", "BIT 1", "BIT 0",
+                 "NACK", "IDLE", "STOP"]
         for i, (t, bit) in enumerate(samples):
             px = x(t + period/4)
-            label(px, 104, ["CLK 1", "CLK 2", "CLK 3", "STOP"][i], BLUE if i < 3 else AMBER)
-            label(px, 281, ["LOW", "LOW", "RELEASED", ""][i], MINT)
-        release = next(t for t, clk, data in points if not clk and data)
-        line(x(release), 116, x(release), 251, MINT, 1.5)
+            label(px, 104, f"CLK {i+1}" if i < 9 else "P", BLUE if i < 9 else AMBER)
+            line(x(t), 120, x(t), 249)
+            color = MINT if i < 7 else (PURPLE if i < 9 else AMBER)
+            label(px, 281, roles[i], color, 18)
     else:
         for i, byte in enumerate(values):
             left = x(bits[i*9][0]-period/2)
@@ -93,9 +100,9 @@ def block_plot(name):
         svg.append(f'<path d="{d}H1320" fill="none" stroke="{color}" '
                    f'stroke-width="{3 if clear else 2}" stroke-linejoin="round"/>')
     line(32, 295, 1328, 295)
-    label(33, 330, "SDA held low at entry" if clear else "D10 + D11    0x012C = 300 mm",
+    label(33, 330, "Controller reset during bit 7 of 0x40" if clear else "D10 + D11    0x012C = 300 mm",
           AMBER, 20, "start")
-    label(1324, 330, "3 recovery pulses + STOP" if clear else "9th clock    14 ACK + 1 NACK",
+    label(1324, 330, "9 recovery pulses + STOP" if clear else "9th clock    14 ACK + 1 NACK",
           MINT if clear else PURPLE, 20, "end")
     return "\n".join(svg + ["</g>", "</svg>", ""])
 

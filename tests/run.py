@@ -4,12 +4,20 @@ import os
 import subprocess
 import sys
 
-from project import (BUILD, DRIVER, FW_TESTS, HW_TESTS, IRQ, RANGING, ROOT, SENSOR,
+from project import (BUILD, DRIVER, FW_TESTS, HW_TESTS, IP, IRQ, RANGING, ROOT, SENSOR,
                      ST, compiler, rtl_sources, strict_c99)
 
 
 def check(*args):
     subprocess.run(args, check=True, timeout=180)
+
+
+def expect_failure(message, *args):
+    """Reject a false PASS as well as a failure for an unrelated reason."""
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=30)
+    if result.returncode <= 0 or message.encode() not in result.stdout:
+        raise RuntimeError(f"Expected failure containing {message!r}: {result!r}")
 
 
 def simulate(rtl, bench, clock=None, rate=None, flags=()):
@@ -33,13 +41,28 @@ def hardware_tests(args):
                         (75_000_000, 100_000), (100_000_000, 400_000)):
         simulate(rtl, "i2c_tb", clock, rate)
     simulate(rtl, "burst_tb", flags=["+trace"])
-    for clock in (10_000_000, 100_000_000):
-        simulate(rtl, "burst_tb", clock, 400_000)
+    for clock, rate in ((100_000_000, 100_000), (10_000_000, 400_000),
+                        (100_000_000, 400_000)):
+        simulate(rtl, "burst_tb", clock, rate)
     check(sys.executable, HW_TESTS / "timing.py", *([] if args.update_figures else ["--check"]))
 
+    bench = "i2c_wyf_v2_0_tb"
+    output = BUILD / "bfm.vvp"
+    source = IP / "example_designs/bfm_design" / (bench + ".v")
+    check("iverilog", "-g2012", "-Wall", "-s", bench, "-o", output, *rtl, source)
+    check("vvp", output)
+    expect_failure("AXI readback mismatch", "vvp", output, "+inject_x")
+    print("PASS: AXI example rejects unknown readback bits")
 
-def firmware_tests():
-    cc = strict_c99()
+
+def firmware_tests(sanitize):
+    # Also instrument ST objects, where raw sensor registers enter the arithmetic.
+    flags = (["-fsanitize=integer-divide-by-zero,shift-exponent",
+              "-fno-sanitize-recover=all"] if sanitize else [])
+    if sanitize and os.name == "nt":
+        # MinGW often ships without libubsan. Trap at the offending operation.
+        flags.append("-fsanitize-undefined-trap-on-error")
+    cc = strict_c99() + flags
 
     def run_test(name, *sources):
         exe = BUILD / (name + (".exe" if os.name == "nt" else ""))
@@ -52,6 +75,15 @@ def firmware_tests():
     for opts in ([], dual, ["-DWYF_MODE=WYF_OFFSET"],
                  ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved]):
         check(*cc, *opts, "-fsyntax-only", RANGING / "main.c")
+    for opts, message in [
+        (["-DWYF_MODE=WYF_OFFEST"], "WYF_OFFEST"),
+        (["-DWYF_MODE=3"], "Unknown WYF_MODE"),
+        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0"], "Invalid white target"),
+        (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600"], "supply WYF_PROFILE"),
+        (["-DWYF_MODE=WYF_XTALK", saved], "Set WYF_XTALK_MM"),
+    ]:
+        expect_failure(message, *cc, *opts, "-fsyntax-only", RANGING / "main.c")
+    print("PASS: five valid and five invalid board configurations")
     run_test("test_driver", f"-I{IRQ}", DRIVER / "i2c_wyf.c", DRIVER / "i2c_wyf_selftest.c")
     run_test("test_platform", SENSOR / "vl53l0x_platform.c")
 
@@ -59,7 +91,7 @@ def firmware_tests():
     objects = []
     for src in sorted((ST / "src").glob("*.c")):
         obj = BUILD / (src.stem + ".o")
-        check(*compiler(), "-std=gnu99", "-Wno-unused-parameter", "-c", src, "-o", obj)
+        check(*compiler(), *flags, "-std=gnu99", "-Wno-unused-parameter", "-c", src, "-o", obj)
         objects.append(obj)
     run_test("test_sensor", FW_TESTS / "sensor_model.c", *sorted(SENSOR.glob("*.c")), *objects)
 
@@ -68,14 +100,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", choices=["firmware", "rtl", "both"], default="both")
     parser.add_argument("--vcd", action="store_true", help="write build/i2c.vcd")
+    parser.add_argument("--sanitize", action="store_true",
+                        help="instrument firmware division and shift counts (GCC)")
     parser.add_argument("--update-figures", action="store_true", help="refresh README SVGs")
     args = parser.parse_args()
     if args.suite == "firmware" and (args.vcd or args.update_figures):
         parser.error("waveform options require RTL simulation")
+    if args.suite == "rtl" and args.sanitize:
+        parser.error("--sanitize requires the firmware suite")
     os.chdir(ROOT)
     BUILD.mkdir(exist_ok=True)
     if args.suite != "rtl":
-        firmware_tests()
+        firmware_tests(args.sanitize)
     if args.suite != "firmware":
         hardware_tests(args)
 

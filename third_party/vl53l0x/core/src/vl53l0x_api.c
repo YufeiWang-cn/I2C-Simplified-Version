@@ -367,7 +367,7 @@ VL53L0X_Error VL53L0X_SetDeviceAddress(VL53L0X_DEV Dev, uint8_t DeviceAddress)
 VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	VL53L0X_DeviceParameters_t CurrentParameters;
+	VL53L0X_DeviceParameters_t CurrentParameters = {0};
 	int i;
 	uint8_t StopVariable;
 
@@ -408,14 +408,15 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 	/* Set Default XTalkCompensationRateMegaCps to 0  */
 	VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps, 0);
 
-	/* Get default parameters */
+	/* Get default parameters before writing the initialization sequence. */
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 	Status = VL53L0X_GetDeviceParameters(Dev, &CurrentParameters);
-	if (Status == VL53L0X_ERROR_NONE) {
-		/* initialize PAL values */
-		CurrentParameters.DeviceMode = VL53L0X_DEVICEMODE_SINGLE_RANGING;
-		CurrentParameters.HistogramMode = VL53L0X_HISTOGRAMMODE_DISABLED;
-		PALDevDataSet(Dev, CurrentParameters, CurrentParameters);
-	}
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
+	CurrentParameters.DeviceMode = VL53L0X_DEVICEMODE_SINGLE_RANGING;
+	CurrentParameters.HistogramMode = VL53L0X_HISTOGRAMMODE_DISABLED;
+	PALDevDataSet(Dev, CurrentParameters, CurrentParameters);
 
 	/* Sigma estimator variable */
 	PALDevDataSet(Dev, SigmaEstRefArray, 100);
@@ -556,8 +557,6 @@ VL53L0X_Error VL53L0X_StaticInit(VL53L0X_DEV Dev)
 	uint8_t tempbyte = 0;
 	uint8_t UseInternalTuningSettings = 0;
 	uint32_t count = 0;
-	uint8_t isApertureSpads = 0;
-	uint32_t refSpadCount = 0;
 	uint8_t ApertureSpads = 0;
 	uint8_t vcselPulsePeriodPCLK;
 	uint32_t seqTimeoutMicroSecs;
@@ -574,14 +573,11 @@ VL53L0X_Error VL53L0X_StaticInit(VL53L0X_DEV Dev)
 	ApertureSpads = VL53L0X_GETDEVICESPECIFICPARAMETER(Dev,
 		ReferenceSpadType);
 
-	/* NVM value invalid */
-	if ((ApertureSpads > 1) ||
-		((ApertureSpads == 1) && (count > 32)) ||
-		((ApertureSpads == 0) && (count > 12)))
-		Status = VL53L0X_perform_ref_spad_management(Dev, &refSpadCount,
-			&isApertureSpads);
-	else
-		Status = VL53L0X_set_reference_spads(Dev, count, ApertureSpads);
+	/* SPAD management performs a ranging measurement. At this point
+	 * neither VCSEL periods nor integration times have been loaded. */
+	if (ApertureSpads > 1 || !count || count > (ApertureSpads ? 32U : 12U))
+		return VL53L0X_ERROR_REF_SPAD_INIT;
+	Status = VL53L0X_set_reference_spads(Dev, count, ApertureSpads);
 
 
 	/* Initialize tuning settings buffer to prevent compiler warning. */
@@ -1130,8 +1126,8 @@ VL53L0X_Error VL53L0X_SetSequenceStepEnable(VL53L0X_DEV Dev,
 				MeasurementTimingBudgetMicroSeconds,
 				MeasurementTimingBudgetMicroSeconds);
 
-			VL53L0X_SetMeasurementTimingBudgetMicroSeconds(Dev,
-				MeasurementTimingBudgetMicroSeconds);
+			Status = VL53L0X_SetMeasurementTimingBudgetMicroSeconds(
+				Dev, MeasurementTimingBudgetMicroSeconds);
 		}
 	}
 
@@ -1263,8 +1259,8 @@ VL53L0X_Error VL53L0X_SetSequenceStepTimeout(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	VL53L0X_Error Status1 = VL53L0X_ERROR_NONE;
-	uint32_t TimeoutMicroSeconds = ((TimeOutMilliSecs * 1000) + 0x8000)
-		>> 16;
+	uint32_t TimeoutMicroSeconds = (((uint64_t)TimeOutMilliSecs * 1000)
+		+ 0x8000) >> 16;
 	uint32_t MeasurementTimingBudgetMicroSeconds;
 	FixPoint1616_t OldTimeOutMicroSeconds;
 
@@ -1303,7 +1299,9 @@ VL53L0X_Error VL53L0X_SetSequenceStepTimeout(VL53L0X_DEV Dev,
 					MeasurementTimingBudgetMicroSeconds);
 			}
 
-			Status = Status1;
+			/* A successful rollback does not validate the request. */
+			if (Status1 != VL53L0X_ERROR_NONE)
+				Status = Status1;
 		}
 	}
 
@@ -1322,9 +1320,9 @@ VL53L0X_Error VL53L0X_GetSequenceStepTimeout(VL53L0X_DEV Dev,
 	Status = get_sequence_step_timeout(Dev, SequenceStepId,
 		&TimeoutMicroSeconds);
 	if (Status == VL53L0X_ERROR_NONE) {
-		TimeoutMicroSeconds <<= 8;
-		*pTimeOutMilliSecs = (TimeoutMicroSeconds + 500)/1000;
-		*pTimeOutMilliSecs <<= 8;
+		/* Keep the original 1/256 ms rounding, even for long timeouts. */
+		*pTimeOutMilliSecs = ((((uint64_t)TimeoutMicroSeconds << 8)
+			+ 500)/1000) << 8;
 	}
 
 	LOG_FUNCTION_END(Status);

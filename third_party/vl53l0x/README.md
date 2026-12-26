@@ -7,9 +7,15 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 ## Local changes
 
 - Normalize text to UTF-8, LF and remove trailing whitespace.
-- In `vl53l0x_api.c`, propagate NVM errors before SPAD setup, bound reset polling, and honor the final read of both the start bit and the interrupt status.
+- In `vl53l0x_api.c`, propagate startup and timing-budget errors, bound reset polling, and honor the final read of both the start bit and the interrupt status. Keep timeout conversions in 64 bits until rounding is complete. A failed request still returns an error after a successful rollback.
 - In `vl53l0x_api_core.c`, use the current hardware status in the sigma estimator. Widen fixed-point signal, ambient and crosstalk conversions to avoid wraparound, including at the former 65.536 MCPS boundary.
 - In `vl53l0x_api_calibration.c`, accept an exact reference rate both at the first trial and after adding SPADs. Use wider distance sums and fixed-point intermediates, signed offset subtraction and the quality check below.
+
+## Reference SPADs and timing
+
+- During `StaticInit`, the factory count must be 1–12 for non-aperture SPADs or 1–32 for aperture SPADs. An invalid count returns `VL53L0X_ERROR_REF_SPAD_INIT`. Trying to run reference measurements here would use timing values that have yet to be loaded. The later SPAD search starts at three and rejects a missing reference signal.
+- On a cache miss, readback counts only the 44 usable bits in the six-byte map. The first enabled SPAD determines the group. Bits 0–11 are non-aperture and bits 12–43 are aperture. The spare upper nibble of the last byte is ignored during selection and readback.
+- The timing code checks VCSEL decoding, shift bounds and 16-bit macro-clock counts before arithmetic. The combined final timeout must exceed the enabled pre-range timeout. Invalid timing, including a zero integration time in the sigma estimator, returns `VL53L0X_ERROR_INVALID_PARAMS` through the ST API. An I²C read error takes precedence over decoding the register.
 
 ## Calibration quality check
 

@@ -1,5 +1,5 @@
 "use strict";
-// A line is either one measurement, a gap in the stream or a diagnostic.
+// The firmware reports samples and sensor state changes on separate lines.
 function parseFrame(line) {
     let m = /^([01]),(\d{1,5}),(\d{1,5})$/.exec(line);
     if (m && +m[2] <= 65535 && +m[3] <= 65535)
@@ -9,12 +9,14 @@ function parseFrame(line) {
         return {id: 0, raw: +m[1], filtered: +m[1], status: 0};
     m = /^(?:sensor=([01]) invalid |Invalid range, )RangeStatus=(-?\d{1,3})$/.exec(line);
     if (m) return {id: +(m[1] || 0), raw: null, filtered: null, status: +m[2]};
+    m = /^sensor=([01]) (failed|ready)\b/.exec(line);
+    if (m) return {id: +m[1], state: m[2]};
     return null;
 }
 
 function lineStream(accept) {
     let buffer = "", discard = false;
-    return function feed(text) {
+    function feed(text) {
         for (const ch of text) {
             if (ch === "\n") {
                 if (!discard && buffer.trim()) accept(buffer.trim());
@@ -24,7 +26,13 @@ function lineStream(accept) {
                 discard = true;
             } else if (!discard) buffer += ch;
         }
+    }
+    // A suffix can itself look like a sample. Skip it up to the next LF.
+    feed.discardPartial = () => {
+        if (buffer.length) discard = true;
+        buffer = "";
     };
+    return feed;
 }
 
 function toCsv(rows) {

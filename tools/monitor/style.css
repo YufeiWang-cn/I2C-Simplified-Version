@@ -217,6 +217,10 @@ canvas {
   overflow-wrap: anywhere;
 }
 
+#note[data-state=failed] {
+  color: #ffca76;
+}
+
 /* Export and device messages */
 footer,
 details {

@@ -54,7 +54,10 @@ module i2c_master #(
     // match the intended level throughout the synchronized high phase.
     // Otherwise a late SDA release can masquerade as STOP before Sr.
     wire check_line = state == TX || state == RX_REPLY || state == RESTART;
-    wire mismatch = check_line && !scl_low && scl_in && (sda_in == sda_low);
+    // STOP also needs an observed low before SDA can rise. A failed
+    // STOP is reported after FINISH, never retried in an unbounded loop.
+    wire mismatch = (check_line || state == STOP) && !scl_low && scl_in &&
+                    (sda_in == sda_low);
     wire data_tick, half_tick;
     divider #(.CLK_HZ(CLK_HZ), .I2C_HZ(I2C_HZ)) timer (
         .clk(clk), .rst_n(rst_n), .run(run),
@@ -243,17 +246,20 @@ module i2c_master #(
                         end
                     end
                     CLEAR_CLOCK: begin
-                        // Leave SDA released. STOP needs a separate SCL rise.
-                        if (sda_in) begin
+                        // A high bit can be part of an interrupted read.
+                        // Keep SDA released for all nine clocks so the target
+                        // sees NACK even when it still has data left to send.
+                        if (clear_count < 9) begin
+                            scl_low     <= 1;
+                            clear_count <= clear_count + 1'b1;
+                        end else if (sda_in) begin
+                            // STOP uses a separate SCL rise.
                             scl_low <= 1;
                             state   <= STOP;
-                        end else if (clear_count == 9) begin
+                        end else begin
                             line_error <= 1;
                             done       <= 1;
                             state      <= IDLE;
-                        end else begin
-                            scl_low     <= 1;
-                            clear_count <= clear_count + 1'b1;
                         end
                     end
                     default: begin

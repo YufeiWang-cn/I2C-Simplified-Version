@@ -1,4 +1,4 @@
-# FPGA I²C Master · VL53L0X ranging v2.0
+# FPGA I²C Master · VL53L0X ranging v2.0.1
 
 [简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md)
 
@@ -18,7 +18,10 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [hardware/ip/i2c_wyf](hardware/ip/i2c_wyf) contains the Vivado package, standalone RTL, AXI wrapper and BSP driver. [hardware/boards/pynq-z1](hardware/boards/pynq-z1) contains the project script and pin constraints.
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
-- For existing checkouts of the v2.0 release, update file references using the [migration table](docs/migration.md). The register map and public C interfaces are unchanged.
+
+**Upgrading to v2.0.1** fixes bus recovery after a mid-read reset, handles malformed sensor parameters and prevents stale readings in the monitor. The IP version stays at `2.0`. Regenerate the IP outputs, bitstream and XSA, update the platform and rebuild the application with the patched ST sources. The register map and public C interfaces are unchanged.
+
+Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
 ## Run without a board
 
@@ -29,6 +32,7 @@ sudo apt install python3 gcc iverilog yosys tcl nodejs
 python3 tests/run.py
 yosys -s tests/hardware/synth.ys
 tclsh tests/hardware/vivado_smoke.tcl
+tclsh tests/hardware/examples_smoke.tcl
 node tests/monitor/protocol.test.js
 python3 tests/docs.py
 ```
@@ -51,9 +55,11 @@ The [ST platform layer](software/lib/vl53l0x/vl53l0x_platform.c) reads the resul
 
 The block uses 135 SCL data/ACK pulses instead of 432 for twelve independent reads. This is a 68.75% reduction in pulses for that block alone. The sensor still needs its own measurement time. See the [VL53L0X data sheet](https://www.st.com/resource/en/datasheet/vl53l0x.pdf#page=17).
 
-Use `I2C_WYF_Recover` only on a bus you own. An idle bus completes without pulses. When SDA is stuck low, the controller supplies up to nine pulses and issues STOP once SDA is released. If SDA stays low it reports a line error. If SCL stays low the watchdog times out. See [UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19).
+Use `I2C_WYF_Recover` only on a bus you own. An idle bus completes without pulses. When SDA is stuck low, the controller leaves SDA released for nine full recovery clocks. If SDA is high on the ninth clock, it generates a separate STOP and checks for bus idle. If SDA stays low it reports a line error. If SCL stays low the watchdog times out. See [UM10204 §3.1.16](https://www.nxp.com/docs/en/user-guide/UM10204.pdf#page=19).
 
-![A simulated target releases SDA on the third recovery pulse](docs/timing/clear.svg)
+![A mid-read reset during 0x40 followed by nine recovery clocks and a separate STOP](docs/timing/clear.svg)
+
+The first high bit in this trace belongs to the data byte `0x40`. SDA goes low again on the next clock. Completing all nine clocks avoids a premature STOP and allows this recovery to finish on the first attempt.
 
 ## Wire the PYNQ-Z1
 
@@ -117,11 +123,15 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 
 Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing the display keeps capture running. **导出 CSV** saves up to 5,000 records per channel in acquisition order. Export before starting a new session.
 
+A new serial session selects the first channel that sends a sample. Clearing the log discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
+
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
 Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid measurements create gaps and leave the filter history unchanged.
 
 The application checks the IP version and model ID, runs DataInit and StaticInit, manages or restores reference SPADs, then performs VHV and phase calibration. Only the initial ID probe can trigger a single recovery attempt on hardware timeout or line error. A failed sensor is taken out of the loop while the other can keep running.
+
+Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). A misspelled `WYF_MODE` now fails at compile time.
 
 For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. The project requires at least 40 of 50 shots to be valid and within ±20 mm of the valid median. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
 

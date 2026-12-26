@@ -18,6 +18,8 @@ typedef struct {
     unsigned start_busy, start_polls, fail_at, version_checks, recoveries;
     uint32_t version;
     int pending, spad_exact, probe_error, recover_error;
+    int no_reference;
+    uint8_t nvm_spads, corrupt_reg, corrupt_value;
     uint8_t page, regs[8][256];
 } SensorModel;
 

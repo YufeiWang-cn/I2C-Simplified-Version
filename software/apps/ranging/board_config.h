@@ -9,6 +9,10 @@
 #ifndef WYF_MODE
 #define WYF_MODE WYF_RANGE
 #endif
+
+/* A misspelled identifier evaluates to 0 in #if, accidentally selecting
+ * ranging. Require the selected mode to be a C integer constant as well. */
+enum { WYF_SELECTED_MODE = WYF_MODE };
 #ifndef WYF_OFFSET_MM
 #define WYF_OFFSET_MM 100
 #endif
@@ -40,8 +44,8 @@
 /* Optional second AXI IP on separate SCL/SDA pins. Both devices use 0x29.
  * To calibrate sensor 1, use its base as I2C_WYF_BASEADDR in a dedicated
  * calibration run and store its result separately as WYF_SECOND_PROFILE.
- * #define WYF_SECOND_BASEADDR XPAR_I2C_WYF_1_S00_AXI_BASEADDR
  */
+// #define WYF_SECOND_BASEADDR XPAR_I2C_WYF_1_S00_AXI_BASEADDR
 
 /* Paste the single #define WYF_PROFILE line printed by the calibration run
  * below. Replace it after crosstalk calibration. Never share between units. */

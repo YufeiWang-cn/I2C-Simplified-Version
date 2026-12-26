@@ -141,6 +141,50 @@ module burst_tb #(
         check_frame(3 + n, 2);
     endtask
 
+    task automatic check_clear;
+        // The tenth rising edge prepares STOP; it is not a recovery bit.
+        @(posedge scl);
+        if (sda !== 0) $fatal(1, "Missing low before recovery STOP");
+        finish_check(DONE, old_rx);
+        if (rises != 10 || falls != 10 || starts || stops != 1 ||
+            {scl, sda} !== 2'b11 || $time - stopped < MIN_LOW_NS)
+            $fatal(1, "Expected nine recovery clocks, STOP and tBUF");
+    endtask
+
+    // Reset only the controller during a low data bit. The target is still
+    // sending the original byte until all remaining bits and NACK are clocked.
+    task automatic interrupted_read(input [7:0] value, input integer reset_bit,
+                                    input bit record_trace);
+        header(1, 1);
+        for (integer b = 7; b > reset_bit; b = b - 1) begin
+            pull_data = !value[b];
+            @(negedge scl);
+            #500;
+        end
+        pull_data = !value[reset_bit];
+        @(posedge scl);
+        #300 rst_n = 0;
+        en = 1;
+        #300;
+        if (status !== 0 || data_rd !== 0 || !scl || sda) $fatal(1, "Reset");
+        @(negedge clk);
+        en = 0;
+        rst_n = 1;
+        repeat (5) @(negedge clk);
+        if (record_trace) capture("build/clear.trace");
+        launch(1, 0, 1); // Recovery takes priority over an invalid length.
+        for (integer pulse = 1; pulse <= 9; pulse = pulse + 1) begin
+            @(negedge scl);
+            #500;
+            pull_data = pulse <= reset_bit ? !value[reset_bit-pulse] : 0;
+            @(posedge scl);
+            if (sda !== !pull_data || dut.sda_low !== 0 || status !== 1)
+                $fatal(1, "Early STOP or contention on pulse %d of %h", pulse, value);
+        end
+        check_clear();
+        if (record_trace) end_capture();
+    endtask
+
     initial begin
         repeat (3) #1000000000;
         $fatal(1, "Burst watchdog expired");
@@ -217,32 +261,43 @@ module burst_tb #(
         #800 fault = 0;
         finish_check(LINE_ERROR, old_rx);
 
-        // Reset the controller while the target sends a zero. The target
-        // still needs clocks and holds SDA until the third falling edge.
-        header(1, 1);
-        pull_data = 1;
-        @(posedge scl);
-        #300 rst_n = 0;
-        en = 1;
-        #300;
-        if (status !== 0 || data_rd !== 0 || !scl || sda) $fatal(1, "Reset");
-        @(negedge clk);
-        en = 0;
-        rst_n = 1;
-        repeat (5) @(negedge clk);
-        capture("build/clear.trace");
-        launch(1, 0, 1); // Clear has priority even with invalid length.
-        repeat (3) @(negedge scl);
-        #500 pull_data = 0;
-        finish_check(DONE, 0);
-        if (rises != 4 || starts || stops != 1 || $time - stopped < MIN_LOW_NS)
-            $fatal(1, "Expected three clear clocks then STOP");
-        end_capture();
+        // The first recovery bit of 0x40 is high; the next six are low.
+        // Treating that first high as a release used to wedge STOP.
+        interrupted_read(8'h40, 7, 1);
+        interrupted_read(8'h20, 7, 0);
+        interrupted_read(8'h01, 7, 0);
+        interrupted_read(8'h00, 7, 0);
+        interrupted_read(8'h1f, 7, 0);
+        interrupted_read(8'haa, 6, 0);
+        interrupted_read(8'hfe, 0, 0);
         read_block(1, 8'hee);
 
         launch(1, 0, 1);
         finish_check(DONE, old_rx);
         if (falls || starts || stops) $fatal(1, "Clear on idle bus made edges");
+
+        // A stretched recovery clock counts only when the line really rises.
+        pull_data = 1;
+        launch(0, 1, 1);
+        repeat (5) @(negedge scl);
+        stretch = 1;
+        #17000;
+        if (rises != 4 || status !== 1) $fatal(1, "Stretch during recovery");
+        stretch = 0;
+        repeat (4) @(negedge scl);
+        #500 pull_data = 0;
+        @(posedge scl);
+        check_clear();
+
+        // SDA can be released at clock nine yet get stuck again during STOP.
+        pull_data = 1;
+        launch(0, 1, 1);
+        repeat (9) @(negedge scl);
+        #500 pull_data = 0;
+        @(negedge scl);
+        #500 pull_data = 1;
+        finish_check(TIMEOUT, old_rx);
+        if (stops || rises != 10) $fatal(1, "Failed STOP accepted");
 
         pull_data = 1;
         launch(0, 1, 1);

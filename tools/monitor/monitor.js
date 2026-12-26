@@ -2,28 +2,65 @@
 
 const $ = id => document.getElementById(id);
 const channels = [[], []];
+const sensorStates = [null, null];
 const messages = [];
 let sequence = 0;
 let paused = false;
 let pendingFrame = false;
+let selectFirst = false;
 let stopDemo = null;
-let stopSerial = null;
+let session = null;
 
 function mode(label, type) {
     $("mode").textContent = label;
     $("mode").dataset.type = type;
 }
 
+function updateNote() {
+    const id = Number($("channel").value);
+    const sensor = sensorStates[id];
+    const note = $("note");
+    note.dataset.state = sensor?.state ?? "";
+    if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
+    else if (sensor?.state === "ready") note.textContent = `传感器 ${id} 已就绪，等待采样。`;
+    else if (messages.length) note.textContent = messages[messages.length - 1];
+}
+
 function log(line) {
     messages.push(line);
     if (messages.length > 10) messages.shift();
     $("log").textContent = messages.join("\n");
-    $("note").textContent = line;
+    updateNote();
+}
+
+function setSensorState(id, sensor) {
+    // Keep a failure reason even after newer messages push it out of the log.
+    sensorStates[id] = sensor;
+    const option = $("channel").options[id];
+    option.label = option.textContent + (sensor?.state === "failed" ? " · 已停止" : "");
+    // Even when paused a stopped or restarting device has no current reading.
+    if (sensor && id === Number($("channel").value)) {
+        $("raw").textContent = $("filtered").textContent = "—";
+    }
 }
 
 function accept(line) {
     const sample = parseFrame(line);
     if (!sample) return log(line);
+    if (sample.state) {
+        setSensorState(sample.id, {state: sample.state, line});
+        return log(line);
+    }
+
+    if (selectFirst) {
+        $("channel").value = String(sample.id);
+        selectFirst = false;
+    }
+    if (sensorStates[sample.id]) {
+        sample.breakBefore = true;
+        setSensorState(sample.id, null);
+        log(`传感器 ${sample.id} 正在采样。`);
+    }
 
     const rows = channels[sample.id];
     sample.seq = ++sequence;
@@ -45,13 +82,15 @@ function schedule() {
 }
 
 function render() {
-    const rows = channels[Number($("channel").value)];
-    const last = rows[rows.length - 1];
+    const id = Number($("channel").value);
+    const rows = channels[id];
+    const last = sensorStates[id] ? null : rows[rows.length - 1];
     const valid = rows.reduce((n, row) => n + (row.raw !== null), 0);
     $("raw").textContent = last?.raw ?? "—";
     $("filtered").textContent = last?.filtered ?? "—";
     $("count").textContent = valid;
     $("invalid").textContent = rows.length - valid;
+    updateNote();
     drawDistanceChart($("chart"), rows);
 }
 
@@ -63,6 +102,8 @@ function pause(value) {
 }
 
 function reset() {
+    session?.discardPartial();
+    if (!session) sensorStates.forEach((_, id) => setSensorState(id, null));
     channels.forEach(rows => rows.length = 0);
     messages.length = 0;
     sequence = 0;
@@ -92,6 +133,7 @@ function toggleDemo() {
     }
 
     reset();
+    selectFirst = true;
     stopDemo = startDemo(accept);
     mode("演示数据", "demo");
     $("connect").disabled = true;
@@ -99,18 +141,19 @@ function toggleDemo() {
     log("模拟双路数据 · 5 点中值滤波 · 未连接真实设备");
 }
 
-function serialReady(stop) {
+function serialReady(connection) {
     reset();
-    stopSerial = stop;
+    selectFirst = true;
+    session = connection;
     mode("串口已连接", "live");
     $("connect").textContent = "断开串口";
     $("connect").disabled = false;
 }
 
 async function toggleSerial() {
-    if (stopSerial) {
+    if (session) {
         $("connect").disabled = true;
-        await stopSerial();
+        await session.stop();
         return;
     }
     if (!navigator.serial) {
@@ -125,14 +168,17 @@ async function toggleSerial() {
     } catch (error) {
         if (error.name !== "NotFoundError") log("串口错误 · " + error.message);
     } finally {
-        if (stopSerial) mode("未连接", "offline");
-        stopSerial = null;
+        if (session) mode("未连接", "offline");
+        session = null;
         $("connect").textContent = "连接串口";
         $("demo").disabled = $("connect").disabled = false;
     }
 }
 
-$("channel").onchange = () => pause(false);
+$("channel").onchange = () => {
+    selectFirst = false;
+    pause(false);
+};
 $("freeze").onclick = () => pause(!paused);
 $("reset").onclick = reset;
 $("save").onclick = exportSamples;

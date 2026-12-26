@@ -13,12 +13,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install HDL tools
         run: |
           sudo apt-get update
           sudo apt-get install -y iverilog yosys tcl
       - name: Test driver, sensor firmware and calibration
-        run: python3 tests/run.py --suite firmware
+        run: python3 tests/run.py --suite firmware --sanitize
       - name: Simulate the packaged RTL and verify timing diagrams
         run: python3 tests/run.py --suite rtl
       - name: Check Xilinx 7-series synthesis and both bidirectional pins
@@ -28,4 +29,10 @@ jobs:
           for script in tools/monitor/*.js; do node --check "$script"; done
           node tests/monitor/protocol.test.js
           tclsh tests/hardware/vivado_smoke.tcl
-          python3 tests/docs.py
+          tclsh tests/hardware/examples_smoke.tcl
+          python3 tests/docs.py --history
+      - name: Test the monitor in headless Chrome with simulated serial data
+        run: |
+          npm install --prefix "$RUNNER_TEMP/monitor" --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/monitor/node_modules"
+          CHROME_BIN="$(command -v google-chrome)" node tests/monitor/browser.test.cjs

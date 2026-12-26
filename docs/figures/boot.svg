@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="516" viewBox="0 0 1200 516" role="img" aria-labelledby="title desc">
 <title id="title">初始化与参考校准</title>
-<desc id="desc">检查 IP 版本并探测型号。每次冷启动都执行 VHV 和相位校准。根据是否提供参数，运行参考 SPAD 管理或恢复参考 SPAD 配置。</desc>
+<desc id="desc">检查 IP 版本并探测型号。NVM 参考数量或时序参数异常时停止该路。每次正常冷启动都执行 VHV 和相位校准。根据是否提供参数，运行参考 SPAD 管理或恢复参考 SPAD 配置。</desc>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
-<rect x="0" y="0" width="1200" height="420" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="0" y="0" width="1200" height="516" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
 <text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">初始化与参考校准</text>
 <text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">STARTUP    /    ST API</text>
@@ -14,7 +14,7 @@
 <text x="377.5" y="212" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="middle">DataInit</text>
 <text x="377.5" y="247" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">StaticInit</text>
 <rect x="556" y="105" width="279" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
-<text x="695.5" y="144" fill="#5eead4" font-size="22" font-weight="650" text-anchor="middle">首次启动</text>
+<text x="695.5" y="144" fill="#5eead4" font-size="22" font-weight="650" text-anchor="middle">无本机参数</text>
 <text x="695.5" y="179" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">参考 SPAD 管理</text>
 <rect x="556" y="245" width="279" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
 <text x="695.5" y="284" fill="#d1b3ff" font-size="22" font-weight="650" text-anchor="middle">有本机参数</text>
@@ -34,7 +34,20 @@
 <circle cx="872" cy="222" r="4" fill="#e9f2ff" stroke="none" stroke-width="0"/>
 <path d="M872 222L904 222" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M896 227L904 222L896 217" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M32 365H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="600" y="399" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="middle">每路独立启动。首次读 ID 遇到硬件超时或线路错误，最多尝试一次总线清除和重读。</text>
+<path d="M378 271V365" fill="none" stroke="#f8ac86" stroke-width="2.5" stroke-dasharray="6 6"/>
+<path d="M371 357L378 365L385 357" fill="none" stroke="#f8ac86" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="32" y="370" width="1136" height="62" rx="12" fill="#281f29" stroke="#855553"/>
+<circle cx="65" cy="401" r="13" fill="#ffb38d"/>
+<path d="M65 394V402 M65 407V407.5" stroke="#321e23" stroke-width="3.3" stroke-linecap="round"/>
+<g font-size="21" font-weight="600">
+  <text x="92" y="409" fill="#ffbd98">停止该路初始化</text>
+  <text x="324" y="409" fill="#f3e5e3">参考 SPAD 数量异常</text>
+  <text x="546" y="409" font-family="Consolas, monospace" fill="#ffbd98">ST = -50</text>
+  <text x="762" y="409" fill="#f3e5e3">时序参数异常</text>
+  <text x="941" y="409" font-family="Consolas, monospace" fill="#ffbd98">ST = -4</text>
+</g>
+<path d="M281 385V417 M704 385V417" stroke="#855553" stroke-width="1.5"/>
+<path d="M32 455H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="600" y="490" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="middle">每路独立启动。首次读 ID 遇到硬件超时或线路错误，最多尝试一次总线清除和重读。</text>
 </g>
 </svg>

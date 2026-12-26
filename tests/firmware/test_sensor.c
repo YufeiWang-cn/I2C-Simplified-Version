@@ -2,6 +2,7 @@
 #include "vl53l0x.h"
 #include "sensor_model.h"
 #include "vl53l0x_api.h"
+#include "vl53l0x_api_core.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -182,6 +183,142 @@ static void test_reference_and_poll_limits(void)
     sensor.start_busy = VL53L0X_DEFAULT_MAX_LOOP;
     assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_TIMEOUT);
     assert(sensor.start_polls == VL53L0X_DEFAULT_MAX_LOOP);
+}
+
+static void test_spad_map(void)
+{
+    VL53L0X_Context ctx;
+    /* NVM bit 7 selects the aperture group. Counts of one or two remain
+     * valid factory inputs even though fresh SPAD management starts at 3. */
+    static const uint8_t good[] = {1, 2, 12, 0x81, 0x82, 0xa0};
+    static const uint8_t bad[] = {0, 13, 0x80, 0xa1, 0xff};
+    for (unsigned i = 0; i < sizeof bad; ++i) {
+        sensor_reset();
+        sensor.nvm_spads = bad[i];
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == VL53L0X_CAL_FAILED);
+        assert(!ctx.ready && ctx.api_status == VL53L0X_ERROR_REF_SPAD_INIT);
+        assert(!sensor.vhv && !sensor.spad_samples && !sensor.starts);
+    }
+    sensor_reset();
+    sensor.no_reference = 1;
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == VL53L0X_CAL_FAILED);
+    assert(!ctx.ready && ctx.api_status == VL53L0X_ERROR_REF_SPAD_INIT);
+    assert(sensor.spad_samples && !sensor.starts);
+
+    for (unsigned i = 0; i < sizeof good; ++i) {
+        sensor_reset();
+        sensor.nvm_spads = good[i];
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+        assert(ctx.profile.spads == 7 && !ctx.profile.aperture);
+    }
+
+    /* Uncached readback covers bits 0..43. The aperture group starts at
+     * bit 12, and the high nibble of the last byte must be ignored. */
+    static const struct { uint8_t reg, mask, count, aperture; } maps[] = {
+        {0xb0, 0x70, 3, 0}, {0xb1, 0x08, 1, 0}, {0xb1, 0x10, 1, 1},
+        {0xb5, 0x0a, 2, 1}, {0xb5, 0x0f, 4, 1}, {0xb5, 0xff, 4, 1},
+        {0xb5, 0xf0, 0, 0}
+    };
+    for (unsigned i = 0; i < sizeof maps / sizeof maps[0]; ++i) {
+        uint32_t count = 99;
+        uint8_t aperture = 99;
+        VL53L0X_SETDEVICESPECIFICPARAMETER(&ctx.dev, RefSpadsInitialised, 0);
+        memset(&sensor.regs[0][0xb0], 0, 6);
+        sensor.regs[0][maps[i].reg] = maps[i].mask;
+        assert(VL53L0X_GetReferenceSpads(&ctx.dev, &count, &aperture) == 0);
+        assert(count == maps[i].count && aperture == maps[i].aperture);
+        unsigned reads = sensor.reads;
+        count = aperture = 99;
+        assert(VL53L0X_GetReferenceSpads(&ctx.dev, &count, &aperture) == 0);
+        assert(sensor.reads == reads);
+        assert(count == maps[i].count && aperture == maps[i].aperture);
+    }
+}
+
+static void test_invalid_timing(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_Reading reading = {123, 456};
+    static const uint8_t bad[][2] = {
+        {0x50, 0x7f}, {0x50, 0xff}, {0x70, 0x7f}, {0x70, 0xff},
+        {0x51, 0xff}, {0x71, 0xff}, {0x71, 0x20}, {0x71, 0x10},
+        {0x51, 0x0f}
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        sensor_reset();
+        sensor.corrupt_reg = bad[i][0];
+        sensor.corrupt_value = bad[i][1];
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == VL53L0X_API_ERROR);
+        assert(!ctx.ready && ctx.api_status == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(!sensor.vhv && !sensor.spad_samples && !sensor.starts);
+    }
+    assert(VL53L0X_decode_timeout(0xff01) == 0);
+    assert(VL53L0X_decode_timeout(0x2001) == 0);
+    assert(VL53L0X_decode_timeout(0x1f02) == 0);
+    assert(VL53L0X_decode_timeout(0x1f01) == 0x80000001U);
+    assert(VL53L0X_decode_timeout(0x00ff) == 256);
+    assert(VL53L0X_calc_timeout_mclks(&ctx.dev, 100, 0) == 0);
+
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    /* A rejected timeout must not become a success when the previous
+     * value is restored. The nominal timing budget is 33 ms. */
+    unsigned old_pre = word(0x51);
+    assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE,
+                                         50U << 16) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(word(0x51) == old_pre);
+    assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_MSRC,
+                                         0) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_FINAL_RANGE,
+                                         UINT32_MAX) == VL53L0X_ERROR_INVALID_PARAMS);
+    FixPoint1616_t timeout = 9;
+    sensor.regs[0][0x71] = sensor.regs[0][0x72] = 0; /* Final <= pre */
+    assert(VL53L0X_GetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_FINAL_RANGE,
+                                         &timeout) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(timeout == 9);
+    sensor.corrupt_reg = 0x51;
+    sensor.corrupt_value = 0xff;
+    assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_TCC,
+                                        1) == VL53L0X_ERROR_INVALID_PARAMS);
+    sensor.io_error = I2C_WYF_NACK;
+    assert(VL53L0X_GetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE,
+                                         &timeout) == VL53L0X_ERROR_CONTROL_INTERFACE);
+    assert(ctx.dev.io_error == I2C_WYF_NACK && timeout == 9);
+
+    /* Power-on sequence steps may already be enabled. Check a set of
+     * valid pre-tuning values and reject corrupt timings before reconfiguration. */
+    for (int fail = 0; fail <= 1; ++fail) {
+        sensor_reset();
+        sensor.regs[0][0x01] = 0xf8;
+        sensor.regs[0][0x50] = 6;
+        sensor.regs[0][0x52] = 150;
+        sensor.regs[0][0x70] = 4;
+        sensor.regs[0][0x71] = fail ? 0xff : 1;
+        sensor.regs[0][0x72] = 254;
+        int rc = VL53L0X_Open(&ctx, BASE, NULL);
+        if (fail) {
+            assert(rc == VL53L0X_API_ERROR && !ctx.ready && !sensor.nvm_reads);
+            assert(ctx.api_status == VL53L0X_ERROR_INVALID_PARAMS);
+        } else {
+            assert(rc == 0 && ctx.ready);
+        }
+    }
+
+    /* A timing error from the sigma estimator must reach the caller even
+     * when all later register reads and limit checks would succeed. */
+    for (int zero_period = 0; zero_period <= 1; ++zero_period) {
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+        if (zero_period) {
+            VL53L0X_SETDEVICESPECIFICPARAMETER(&ctx.dev, FinalRangeVcselPulsePeriod, 0);
+        } else {
+            VL53L0X_SETDEVICESPECIFICPARAMETER(&ctx.dev, PreRangeTimeoutMicroSecs, 80);
+            VL53L0X_SETDEVICESPECIFICPARAMETER(&ctx.dev, FinalRangeTimeoutMicroSecs, 80);
+        }
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_API_ERROR);
+        assert(!ctx.ready && ctx.api_status == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    }
 }
 
 static void test_sigma(void)
@@ -404,6 +541,8 @@ int main(void)
     test_init_errors();
     test_calibration_quality();
     test_reference_and_poll_limits();
+    test_spad_map();
+    test_invalid_timing();
     test_sigma();
     test_recovery();
     test_filters();

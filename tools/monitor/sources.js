@@ -36,12 +36,15 @@ async function readSerial(serial, onLine, onReady) {
         reader = port.readable.getReader();
         const decoder = new TextDecoder();
         const feed = lineStream(onLine);
-        onReady(async () => {
-            stopped = true;
-            try {
-                await reader.cancel();
-            } catch (_) {
-                // The device may already have disconnected.
+        onReady({
+            discardPartial: feed.discardPartial,
+            async stop() {
+                stopped = true;
+                try {
+                    await reader.cancel();
+                } catch (_) {
+                    // The device may already have disconnected.
+                }
             }
         });
 

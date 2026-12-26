@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [完整上板流程](../README.md#接入开发板) · [标靶校准](calibration.md)
 
-按接线、时序和调试顺序阅读。除监视器的演示截图外，所有图均为可缩放的 SVG，点击可单独查看。蓝色和绿色分别表示时序图里的 SCL 和 SDA，紫色标记每个字节后的应答位。
+按接线、时序和调试顺序阅读。除监视器截图外，所有图均为可缩放的 SVG，点击可单独查看。蓝色和绿色分别表示时序图里的 SCL 和 SDA，紫色标记每个字节后的应答位。
 
 ## 从板卡接到传感器
 
@@ -30,9 +30,9 @@
 
 ![传感器结果块的 12 字节连续读，从末两个字节提取距离](timing/burst.svg)
 
-![SDA 在第三个时钟释放，紧接 STOP](timing/clear.svg)
+![读取 0x40 中途复位，SDA 先高后低，9 拍恢复时钟后独立发出 STOP](timing/clear.svg)
 
-连续访问和总线清除由 [burst_tb](../tests/hardware/burst_tb.sv) 产生，两张图与上面的读写图都由 [timing.py](../tests/hardware/timing.py) 自动核对。
+最后一图中，第 1 拍的高电平来自尚未发完的数据，不能据此提前结束总线清除。连续访问和总线清除由 [burst_tb](../tests/hardware/burst_tb.sv) 产生，两张图与上面的读写图都由 [timing.py](../tests/hardware/timing.py) 自动核对。
 
 ![读写路径与故障分支](figures/transactions.svg)
 
@@ -48,11 +48,15 @@
 
 [运行监视器](../README.md#实时曲线与导出)可查看演示数据，或经 USB 串口采集开发板输出。示例图片使用模拟数据。
 
+![模拟串口中出现四次无效采样，随后通道 0 报 NACK，距离清空，保留历史曲线和错误原因](figures/monitor-fault.png)
+
+**怎样区分无效样本和设备故障？** 上图用模拟串口输入两组无效样本，每组两次，曲线留下两处空隙。随后通道 0 在单次测距时收到 NACK。串口仍连接，通道 1 继续采样，通道 0 的两个距离栏显示为横线，错误原因保留在图下方。
+
 ## 传感器与校准
 
 ![光学链路和数据通路](figures/sensor.svg)
 
-![自动初始化和参考校准](figures/boot.svg)
+![初始化、异常参数检查和参考校准](figures/boot.svg)
 
 ![ST 的四种参考配置](figures/profiles.svg)
 

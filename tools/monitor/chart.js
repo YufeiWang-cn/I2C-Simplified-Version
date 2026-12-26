@@ -61,7 +61,7 @@ function drawDistanceChart(canvas, rows) {
             }
             const px = x(i);
             const py = y(row[field]);
-            if (connected) {
+            if (connected && !row.breakBefore) {
                 ctx.lineTo(px, py);
             } else {
                 ctx.moveTo(px, py);

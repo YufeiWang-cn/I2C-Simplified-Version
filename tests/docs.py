@@ -1,31 +1,56 @@
-"""Check local references, generated figures and user-facing examples from the root."""
+"""Validate project guides and monitor assets offline, including extracted ZIPs."""
+import argparse
+from html.parser import HTMLParser
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
-from project import BOARD, IRQ, RANGING, ROOT, SENSOR, strict_c99
+from project import BOARD, RANGING, ROOT, SENSOR, ST, strict_c99
+
+REPO = "https://github.com/YufeiWang-cn/I2C-Simplified-Version"
+ORIGINAL = "6403e2daed8b03fa02626516d5ca14ce0f607a9a"
+MONITOR = Path("tools/monitor")
 
 
 def read(path):
     return Path(path).read_text(encoding="utf-8-sig")
 
 
-def links(doc):
+def local_path(parent, name):
+    """Enforce the spelling GitHub uses, including on case-insensitive hosts."""
+    relative = posixpath.normpath(posixpath.join(parent.as_posix(), name))
+    assert not relative.startswith(("/", "../")) and "\\" not in name, (parent, name)
+    dest = Path()
+    for part in Path(relative).parts:
+        assert part != ".." and part in os.listdir(dest), (parent, name, part)
+        dest /= part
+    assert dest.exists() and ROOT in dest.resolve().parents, dest
+    return dest
+
+
+def links(doc, history):
     text = read(doc)
     assert text.count("<details>") == text.count("</details>"), doc
     assert text.count("```") % 2 == 0, doc
     count = 0
     for target in re.findall(r"\]\(([^)]+)\)", text):
+        if target.startswith(REPO + "/tree/"):
+            ref, _, path = unquote(target[len(REPO + "/tree/"):]).partition("/")
+            assert re.fullmatch("[0-9a-f]{40}", ref), (doc, target)
+            history.add((ref, path))
         if target.startswith(("https://", "http://")):
             continue
-        name, _, fragment = unquote(target).partition("#")
-        dest = doc.parent / name if name else doc
-        assert dest.exists(), (doc, target)
+        url = urlsplit(target)
+        assert not url.scheme and not url.netloc, (doc, target)
+        name, fragment = unquote(url.path), unquote(url.fragment)
+        dest = local_path(doc.parent, name) if name else doc
         if fragment:
-            titles = re.findall(r"^#+ (.+)$", read(dest), re.M)
+            body = re.sub(r"```.*?```", "", read(dest), flags=re.S)
+            titles = re.findall(r"^#+ (.+)$", body, re.M)
             anchors = [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in titles]
             assert fragment in anchors, (doc, target)
         count += 1
@@ -38,19 +63,66 @@ def example_commands(doc):
                        read(doc), re.M)
     for name in files:
         if name != "-m":
-            assert Path(name).is_file(), (doc, name)
+            assert local_path(Path(), name).is_file(), (doc, name)
+    if "http://127.0.0.1:" in read(doc):
+        server, = re.findall(r"^python3 -m http\.server (\d+) --bind 127\.0\.0\.1 "
+                             r"--directory (\S+)$", read(doc), re.M)
+        port, directory = server
+        assert f"(http://127.0.0.1:{port})" in read(doc), doc
+        assert local_path(Path(), directory) == MONITOR, (doc, directory)
+
+
+class Assets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.files = []
+
+    def handle_starttag(self, tag, attrs):
+        attr = dict(attrs)
+        if tag in ("script", "img") or (tag == "link" and attr.get("rel") == "stylesheet"):
+            name = urlsplit(attr["href" if tag == "link" else "src"])
+            assert not name.scheme and not name.netloc, name
+            path = local_path(MONITOR, unquote(name.path))
+            assert path.is_file() and MONITOR in path.parents, path
+            self.files.append(path)
+
+
+def monitor_assets():
+    parser = Assets()
+    parser.feed(read(local_path(MONITOR, "index.html")))
+    parser.close()
+    for ext in (".js", ".css"):
+        files = [p for p in parser.files if p.suffix == ext]
+        assert files and sorted(files) == sorted(MONITOR.glob("*" + ext)), files
+    return len(parser.files)
+
+
+def check_history(history):
+    # A tag was moved. Opening its URL succeeds but no longer shows the old paths.
+    for doc in ("README.md", "README.en.md", "docs/migration.md"):
+        assert f"]({REPO}/tree/{ORIGINAL})" in read(doc), doc
+    if history:
+        for ref, path in sorted(history | {(ORIGINAL, "examples/vl53l0x")}):
+            name = f"{ref}:{path}" if path else f"{ref}^{{tree}}"
+            assert subprocess.check_output(["git", "cat-file", "-t", name]).strip() == b"tree", name
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--history", action="store_true",
+                        help="also resolve archived directories in a full Git checkout")
+    args = parser.parse_args()
     os.chdir(ROOT)
-    docs = [Path("README.md"), Path("README.en.md"), Path("docs/gallery.md"),
-            Path("docs/migration.md"), Path("docs/calibration.md"),
-            Path("docs/verification.md"), Path("third_party/vl53l0x/README.md"),
-            IRQ / "README.md"]
-    count = sum(links(p) for p in docs)
+    docs = list(Path().glob("*.md"))
+    for directory in ("docs", "hardware", "software", "tests", "third_party", "tools"):
+        docs.extend(Path(directory).rglob("*.md"))
+    history = set()
+    count = sum(links(p, history) for p in docs)
+    check_history(history if args.history else None)
+    assets = monitor_assets()
     for doc in docs:
         example_commands(doc)
-    zh, en, gallery = map(read, docs[:3])
+    zh, en, gallery = map(read, ("README.md", "README.en.md", "docs/gallery.md"))
     figures = sorted(Path("docs").rglob("*.svg"))
     for path in figures:
         assert ET.parse(path).find("{*}title") is not None, path
@@ -60,6 +132,7 @@ def main():
         assert "docs/timing/" + name + ".svg" in en, name
     for doc in (zh, en, gallery):
         assert "figures/monitor.png" in doc
+        assert "figures/monitor-fault.png" in doc
     uart = "sensor,raw_mm,filtered_mm"
     for doc in (zh, en, read(RANGING / "main.c"), read("docs/figures/serial.svg")):
         assert uart in doc
@@ -75,10 +148,17 @@ def main():
             f"]({SENSOR.as_posix()})" in line and "`vl53l0x.c`" in line]
     sources = re.findall(r"`(\w+\.c)`", row)
     assert set(sources) == {p.name for p in SENSOR.glob("*.c")}, sources
+    st_count, = re.findall(r"third_party/vl53l0x/core/src` 下全部 (\d+) 个", zh)
+    assert int(st_count) == len(list((ST / "src").glob("*.c")))
+    second = "#define WYF_SECOND_BASEADDR XPAR_I2C_WYF_1_S00_AXI_BASEADDR"
+    assert second in zh and second in read("docs/calibration.md")
+    config = re.sub(r"/\*.*?\*/", "", read(RANGING / "board_config.h"), flags=re.S)
+    assert "// " + second in config.splitlines(), "Keep the second bus opt-in on its own line"
     example, = [s for s in re.findall(r"```c\n(.*?)```", zh, re.S) if "run_sensor(" in s]
     subprocess.run([*strict_c99(), "-fsyntax-only", "-x", "c", "-"],
                    input=example.encode(), check=True)
-    print(f"PASS: {count} local links, {len(figures)} SVGs, UART, XDC and README sample")
+    print(f"PASS: {len(docs)} guides, {count} local links, {len(history)} historical links, "
+          f"{assets} monitor assets, {len(figures)} SVGs, UART, XDC and README sample")
 
 
 if __name__ == "__main__":

@@ -44,6 +44,8 @@
 #define REF_ARRAY_SPAD_0  0
 #define REF_ARRAY_SPAD_5  5
 #define REF_ARRAY_SPAD_10 10
+#define REF_SPAD_COUNT 44U
+#define REF_SPAD_START 0xB4U
 
 uint32_t refArrayQuadrants[4] = {REF_ARRAY_SPAD_10, REF_ARRAY_SPAD_5,
 		REF_ARRAY_SPAD_0, REF_ARRAY_SPAD_5 };
@@ -439,7 +441,8 @@ void get_next_good_spad(uint8_t goodSpadArray[], uint32_t size,
 			fineIndex = fineOffset;
 		}
 
-		while (fineIndex < cSpadsPerByte) {
+		while (fineIndex < cSpadsPerByte &&
+		       coarseIndex * cSpadsPerByte + fineIndex < REF_SPAD_COUNT) {
 			if ((dataByte & 0x1) == 1) {
 				success = 1;
 				*next = coarseIndex * cSpadsPerByte + fineIndex;
@@ -490,58 +493,23 @@ VL53L0X_Error count_enabled_spads(uint8_t spadArray[],
 		uint32_t byteCount, uint32_t maxSpads,
 		uint32_t *pTotalSpadsEnabled, uint8_t *pIsAperture)
 {
-	VL53L0X_Error status = VL53L0X_ERROR_NONE;
-	uint32_t cSpadsPerByte = 8;
-	uint32_t lastByte;
-	uint32_t lastBit;
-	uint32_t byteIndex = 0;
-	uint32_t bitIndex = 0;
-	uint8_t tempByte;
-	uint8_t spadTypeIdentified = 0;
+	uint32_t i, enabled = 0;
+	uint8_t aperture = 0;
 
-	/* The entire array will not be used for spads, therefore the last
-	 * byte and last bit is determined from the max spads value.
-	 */
-
-	lastByte = maxSpads / cSpadsPerByte;
-	lastBit = maxSpads % cSpadsPerByte;
-
-	/* Check that the max spads value does not exceed the array bounds. */
-	if (lastByte >= byteCount)
-		status = VL53L0X_ERROR_REF_SPAD_INIT;
-
-	*pTotalSpadsEnabled = 0;
-
-	/* Count the bits enabled in the whole bytes */
-	for (byteIndex = 0; byteIndex <= (lastByte - 1); byteIndex++) {
-		tempByte = spadArray[byteIndex];
-
-		for (bitIndex = 0; bitIndex <= cSpadsPerByte; bitIndex++) {
-			if ((tempByte & 0x01) == 1) {
-				(*pTotalSpadsEnabled)++;
-
-				if (!spadTypeIdentified) {
-					*pIsAperture = 1;
-					if ((byteIndex < 2) && (bitIndex < 4))
-							*pIsAperture = 0;
-					spadTypeIdentified = 1;
-				}
-			}
-			tempByte >>= 1;
+	/* The high nibble of the last register is reserved. The first 12
+	 * bits (indices 0..11) are non-aperture, followed by 32 aperture. */
+	if (maxSpads > REF_SPAD_COUNT || (maxSpads + 7U) / 8U > byteCount)
+		return VL53L0X_ERROR_REF_SPAD_INIT;
+	for (i = 0; i < maxSpads; ++i) {
+		if (spadArray[i / 8U] & (1U << (i % 8U))) {
+			if (!enabled)
+				aperture = is_aperture(REF_SPAD_START + i);
+			++enabled;
 		}
 	}
-
-	/* Count the number of bits enabled in the last byte accounting
-	 * for the fact that not all bits in the byte may be used.
-	 */
-	tempByte = spadArray[lastByte];
-
-	for (bitIndex = 0; bitIndex <= lastBit; bitIndex++) {
-		if ((tempByte & 0x01) == 1)
-			(*pTotalSpadsEnabled)++;
-	}
-
-	return status;
+	*pTotalSpadsEnabled = enabled;
+	*pIsAperture = aperture;
+	return VL53L0X_ERROR_NONE;
 }
 
 VL53L0X_Error set_ref_spad_map(VL53L0X_DEV Dev, uint8_t *refSpadArray)
@@ -618,6 +586,8 @@ VL53L0X_Error enable_ref_spads(VL53L0X_DEV Dev,
 
 	if (status == VL53L0X_ERROR_NONE) {
 		status = get_ref_spad_map(Dev, checkSpadArray);
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
 
 		i = 0;
 
@@ -687,14 +657,14 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t lastSpadArray[6];
-	uint8_t startSelect = 0xB4;
+	uint8_t startSelect = REF_SPAD_START;
 	uint32_t minimumSpadCount = 3;
-	uint32_t maxSpadCount = 44;
+	uint32_t maxSpadCount = REF_SPAD_COUNT;
 	uint32_t currentSpadIndex = 0;
 	uint32_t lastSpadIndex = 0;
 	int32_t nextGoodSpad = 0;
 	uint16_t targetRefRate = 0x0A00; /* 20 MCPS in 9:7 format */
-	uint16_t peakSignalRateRef;
+	uint16_t peakSignalRateRef = 0;
 	uint32_t needAptSpads = 0;
 	uint32_t index = 0;
 	uint32_t spadArraySize = 6;
@@ -938,6 +908,10 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 		} /* while */
 	}
 
+	/* Exhausting a SPAD group with no reference signal is a failure. */
+	if (Status == VL53L0X_ERROR_NONE && !peakSignalRateRef)
+		Status = VL53L0X_ERROR_REF_SPAD_INIT;
+
 	if (Status == VL53L0X_ERROR_NONE) {
 		*refSpadCount = refSpadCount_int;
 		*isApertureSpads = isApertureSpads_int;
@@ -957,9 +931,9 @@ VL53L0X_Error VL53L0X_set_reference_spads(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint32_t currentSpadIndex = 0;
-	uint8_t startSelect = 0xB4;
+	uint8_t startSelect = REF_SPAD_START;
 	uint32_t spadArraySize = 6;
-	uint32_t maxSpadCount = 44;
+	uint32_t maxSpadCount = REF_SPAD_COUNT;
 	uint32_t lastSpadIndex;
 	uint32_t index;
 
@@ -987,6 +961,8 @@ VL53L0X_Error VL53L0X_set_reference_spads(VL53L0X_DEV Dev,
 		Status = VL53L0X_WrByte(Dev,
 			VL53L0X_REG_GLOBAL_CONFIG_REF_EN_START_SELECT,
 			startSelect);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	for (index = 0; index < spadArraySize; index++)
 		Dev->Data.SpadData.RefSpadEnables[index] = 0;
@@ -1025,7 +1001,7 @@ VL53L0X_Error VL53L0X_get_reference_spads(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t refSpadsInitialised;
 	uint8_t refSpadArray[6];
-	uint32_t cMaxSpadCount = 44;
+	uint32_t cMaxSpadCount = REF_SPAD_COUNT;
 	uint32_t cSpadArraySize = 6;
 	uint32_t spadsEnabled;
 	uint8_t isApertureSpads = 0;

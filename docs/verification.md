@@ -1,8 +1,8 @@
-# I²C v2.0 验证报告
+# I²C v2.0.1 验证报告
 
 [项目首页](../README.md) · [英文指南](../README.en.md) · [自动检查记录](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
 
-本次在 Windows 主机上完成打包清单检查、9 组 RTL 仿真、C 回归、7 系列逻辑综合、Tcl 脚本检查和监视器测试。所有列出的本地检查均通过。**Vivado 实现、Vitis 下载、板级中断及测距精度尚待实物验证。**
+本次在 Windows 主机上完成打包清单检查、10 组 RTL 仿真、AXI 示例正反例、C 回归、7 系列逻辑综合、Tcl 脚本检查和监视器测试。所有列出的本地检查均通过。**Vivado 实现、Vitis 下载、板级中断及测距精度尚待实物验证。**
 
 ## 复现
 
@@ -12,11 +12,14 @@
 python3 tests/run.py --vcd
 yosys -s tests/hardware/synth.ys
 tclsh tests/hardware/vivado_smoke.tcl
+tclsh tests/hardware/examples_smoke.tcl
 node tests/monitor/protocol.test.js
 python3 tests/docs.py
 ```
 
 只跑引脚与 AXI 仿真可用 `python3 tests/run.py --suite rtl`，只跑 C 回归可用 `python3 tests/run.py --suite firmware`。
+
+运行 `python3 tests/run.py --suite firmware --sanitize` 可对固件和 ST 核心检查整数除零和移位位数。Linux 使用 GCC 和 `libubsan`，Windows 的 MinGW 版本在触发异常时直接中止。完整 Git 克隆还可运行 `python3 tests/docs.py --history`，用 Git 对象核实历史目录。下载的源码包没有 Git 历史，直接使用上面的命令即可。
 
 本地工具版本为 Python 3.10.9、Icarus Verilog 13.0、GCC 8.1.0、YoWASP Yosys 0.72、Tcl 8.6.12 和 Node.js 24.24.0。未安装 Vivado/Vitis。Tcl 脚本在本地通过 Python 的 `tkinter.Tcl()` 运行。`--vcd` 可省略，添加后会写出 `build/i2c.vcd`。
 
@@ -28,6 +31,8 @@ python3 tests/docs.py
 | 地址范围 | 窗口内非法地址、未对齐访问、长度越界、跨 `0xFF` 启动返回 SLVERR，不误触发其他命令 | 通过 |
 | [线路异常](../tests/hardware/burst_tb.sv) | 发送 1、重复起始前或末字节 NACK 时强拉 SDA。报告线路错误，整块 RX 保留原值 | 通过 |
 | [测距运算](../tests/firmware/test_sensor.c) | 参考 SPAD 速率恰好等于阈值、最后一次轮询才就绪、前次状态残留、环境光定点数溢出边界 | 通过 |
+| 异常寄存器 | 模拟器成功应答但返回异常参考 SPAD 数、VCSEL 周期或超时编码，初始化返回错误，不进入正常测距 | 通过 |
+| 参考 SPAD 位图 | 不使用缓存时只统计有效的 44 位。仅末字节为 `0x0F` 应返回 4 个孔径型 SPAD | 通过 |
 | 校准质量 | 50 次采样中，40 个有效且落入中位数 ±20 mm 的样本可通过。只有 39 个，或有效但剔除离群点后仅余 39 个，均拒绝保存 | 通过 |
 | 逐事务注入 | 从初始化、参考刷新、偏移、串扰到测距，先跑成功路径，再分别在第 1 至 1969 笔事务注入一次 NACK。各次都在对应位置退出，未继续访问总线或误触发恢复 | 通过 |
 
@@ -42,8 +47,10 @@ C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核
 | 测试平台 | 组合 | 测试重点 | 结果 |
 | --- | --- | --- | --- |
 | [i2c_tb](../tests/hardware/i2c_tb.sv) | 125 / 100、100 / 100、10 / 73、75 / 100、100 / 400 | 写、读、重复起始、各阶段拒答、拉伸、卡低、复位、SCL 周期和建立保持时间 | 5 / 5 |
-| [burst_tb](../tests/hardware/burst_tb.sv) | 125 / 100、10 / 400、100 / 400 | 连续读写、位序、应答、传输中途干扰、异常原子性与总线清除 | 3 / 3 |
+| [burst_tb](../tests/hardware/burst_tb.sv) | 125 / 100、100 / 100、10 / 400、100 / 400 | 连续读写、位序、应答、传输中途干扰、复位后的首次清除、RX 保护 | 4 / 4 |
 | [axi_tb](../tests/hardware/axi_tb.sv) | 125 / 100 | 从 AXI 写命令到引脚应答和 RX 回读，覆盖中断屏蔽、确认、忙时恢复和复位 | 1 / 1 |
+
+恢复测试在每组 `burst_tb` 中分别中断 `0x40`、`0x20`、`0x01`、`0x00`、`0x1F`、`0xAA` 和 `0xFE` 的读取，检查前 9 拍主机不拉低 SDA、STOP 和空闲时间，并验证下一次读操作仍然成功。另测第 5 拍时钟拉伸、第 9 拍释放 SDA 和生成 STOP 时再次卡低。
 
 在 100 MHz 请求 400 kHz 时，[分频器](../hardware/ip/i2c_wyf/rtl/divider.v) 安排低电平 160 拍、高电平 90 拍。以理想上拉和两拍回读同步估算，稳定时钟约为 `100 MHz / 252 ≈ 396.8 kHz`。实际拉伸和 RC 上升时间会进一步影响速率。测试使用数字上拉，时序约束依据 [NXP UM10204](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)。
 
@@ -53,12 +60,13 @@ C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核
 
 | 注入场景 | 期望结果 |
 | --- | --- |
-| SDA 在第 3 个恢复时钟释放 | 接着发 STOP，`STATUS=0x02` |
+| 读 `0x40` 中途复位，恢复时先读到 1，下一位又为 0 | 主机释放 SDA 满 9 拍，独立生成 1 次 STOP，首次清除返回 `STATUS=0x02` |
+| 两线已空闲时请求清除 | 不产生时钟或 STOP，`STATUS=0x02` |
 | 从机拒答，正常发出 STOP | `0x06`，驱动返回 -3 |
 | SCL 一直被拉低，约 10 ms 未能完成当前相位 | `0x0A`，驱动返回 -4 |
 | 9 个清除时钟后 SDA 仍低 | `0x12`，驱动返回 -6 |
 
-[驱动测试](../tests/firmware/test_driver.c) 覆盖 1–16 字节打包、版本、超时、异步收发及示例中断处理逻辑。[平台测试](../tests/firmware/test_platform.c) 对照大端转换与首个错误。双路测试检查独立状态、滤波历史和故障隔离。应用按默认、双路、偏移、串扰和已保存参数五种配置做编译检查。项目 C 代码使用严格 C99，ST 宏使用 GNU99。
+[驱动测试](../tests/firmware/test_driver.c) 覆盖 1–16 字节打包、版本、超时、异步收发及示例中断处理逻辑。[平台测试](../tests/firmware/test_platform.c) 对照大端转换与首个错误。双路测试检查独立状态、滤波历史和故障隔离。应用按默认、双路、偏移、串扰和已保存参数五种配置做编译检查。另有五个反例要求编译器明确拒绝，包括模式拼错、模式越界、白靶距离为零、串扰缺少偏移参数以及灰靶距离未设置。项目 C 代码使用严格 C99，ST 宏使用 GNU99。
 
 ### 逻辑综合
 
@@ -67,9 +75,10 @@ C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核
 ## 阶段三 · 工程与监视器
 
 - [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。非法参数、已有目录、综合失败、实现失败和负时序裕量应阻止导出。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
+- [示例脚本](../tests/hardware/examples_smoke.tcl) 检查独立仿真和 JTAG 的 AXI 操作，验证读回值不受十六进制大小写影响、失败能上报、无关事务得到保留。另用 Icarus 运行 [AXI 示例](../hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v)，正常读回必须成功，注入 `X` 则必须失败并报告读回不匹配。
 - [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段。
-- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、无效断点与断开。若已安装 Playwright 和 Chromium，运行 `node tests/monitor/browser.test.cjs` 可复现。可用环境变量 `CHROME_BIN` 指定 Chrome 可执行文件。预览保存在 `build/monitor-preview.png`。这项可选检查在本地执行。
-- [文档检查](../tests/docs.py) 核对本地链接、锚点、SVG、图集、约束、串口格式及 README 中的 C 示例。
+- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。若已安装 Playwright 和 Chromium，运行 `node tests/monitor/browser.test.cjs` 可复现。可用环境变量 `CHROME_BIN` 指定 Chrome 可执行文件。预览保存在 `build/monitor-preview.png`。GitHub Actions 也运行此项检查。
+- [文档检查](../tests/docs.py) 逐级核对路径大小写、锚点、历史提交、命令入口、监视器页面的脚本和样式表，检查 SVG、图集、XDC、串口格式与 Vitis 导入清单，并编译 README 的 C 示例。此检查不需要访问外部网站。
 
 ## 实板验收清单
 
