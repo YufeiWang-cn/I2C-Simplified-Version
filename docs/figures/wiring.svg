@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="574" viewBox="0 0 1200 574" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="657" viewBox="0 0 1200 657" role="img" aria-labelledby="title desc">
 <title id="title">PYNQ-Z1  ·  四线接入 VL53L0X</title>
-<desc id="desc">仅适用于 VIN 支持 3.3 V、总线兼容 3.3 V 的模块。Arduino D8 接 SCL，D9 接 SDA。图中端子按信号排列。</desc>
+<desc id="desc">仅适用于 VIN 支持 3.3 V、总线兼容 3.3 V 的模块。Arduino D8 接 SCL，D9 接 SDA。可选第二路 D10 接 SCL1，D11 接 SDA1。图中端子按信号排列。</desc>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
-<rect x="0" y="0" width="1200" height="574" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="0" y="0" width="1200" height="657" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
 <text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">PYNQ-Z1  ·  四线接入 VL53L0X</text>
 <text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">WIRING    /    3.3 V I/O</text>
@@ -31,8 +31,7 @@
 <text x="872" y="236" fill="#ffca76" font-size="25" font-weight="700" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">VIN</text>
 <text x="77" y="235" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">模块供电</text>
 <text x="1123" y="235" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="end">支持 3.3 V</text>
-<rect x="512" y="210" width="176" height="36" rx="8" fill="#0c192b" stroke="none" stroke-width="1.5"/>
-<text x="600" y="235" fill="#ffca76" font-size="20" font-weight="700" text-anchor="middle">3.3 V</text>
+<text x="600" y="218" fill="#ffca76" font-size="20" font-weight="700" text-anchor="middle">3.3 V</text>
 <path d="M367 284H834" stroke="#8bc5ff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="367" cy="284" r="9" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
 <circle cx="367" cy="284" r="4" fill="#8bc5ff" stroke="none" stroke-width="0"/>
@@ -42,8 +41,7 @@
 <text x="872" y="292" fill="#8bc5ff" font-size="25" font-weight="700" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
 <text x="77" y="291" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">V17  ·  PL</text>
 <text x="1123" y="291" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="end">时钟</text>
-<rect x="512" y="266" width="176" height="36" rx="8" fill="#0c192b" stroke="none" stroke-width="1.5"/>
-<text x="600" y="291" fill="#8bc5ff" font-size="20" font-weight="700" text-anchor="middle">SCL</text>
+<text x="600" y="274" fill="#8bc5ff" font-size="20" font-weight="700" text-anchor="middle">SCL</text>
 <path d="M367 340H834" stroke="#5eead4" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="367" cy="340" r="9" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
 <circle cx="367" cy="340" r="4" fill="#5eead4" stroke="none" stroke-width="0"/>
@@ -53,8 +51,7 @@
 <text x="872" y="348" fill="#5eead4" font-size="25" font-weight="700" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
 <text x="77" y="347" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">V18  ·  PL</text>
 <text x="1123" y="347" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="end">数据</text>
-<rect x="512" y="322" width="176" height="36" rx="8" fill="#0c192b" stroke="none" stroke-width="1.5"/>
-<text x="600" y="347" fill="#5eead4" font-size="20" font-weight="700" text-anchor="middle">SDA</text>
+<text x="600" y="330" fill="#5eead4" font-size="20" font-weight="700" text-anchor="middle">SDA</text>
 <path d="M367 396H834" stroke="#a3b8d0" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="367" cy="396" r="9" fill="#0c192b" stroke="#a3b8d0" stroke-width="3"/>
 <circle cx="367" cy="396" r="4" fill="#a3b8d0" stroke="none" stroke-width="0"/>
@@ -64,8 +61,7 @@
 <text x="872" y="404" fill="#a3b8d0" font-size="25" font-weight="700" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">GND</text>
 <text x="77" y="403" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">共地</text>
 <text x="1123" y="403" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="end">参考地</text>
-<rect x="512" y="378" width="176" height="36" rx="8" fill="#0c192b" stroke="none" stroke-width="1.5"/>
-<text x="600" y="403" fill="#a3b8d0" font-size="20" font-weight="700" text-anchor="middle">GND</text>
+<text x="600" y="386" fill="#a3b8d0" font-size="20" font-weight="700" text-anchor="middle">GND</text>
 <path d="M429 486V550 M815 486V550" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="38" y="506" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">J14   /   Micro USB</text>
 <text x="38" y="538" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="start">一根数据线连接 JTAG 与串口</text>
@@ -73,5 +69,10 @@
 <text x="460" y="538" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="start">复位脚保持高，GPIO1 可悬空</text>
 <text x="842" y="506" fill="#ffca76" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL  +  SDA</text>
 <text x="842" y="538" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="start">两线分别上拉，先查模块电路</text>
+<rect x="32" y="575" width="1136" height="58" rx="10" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="57" y="612" fill="#d1b3ff" font-size="21" font-weight="650" text-anchor="start">可选第二路  ·  独立总线</text>
+<text x="398" y="612" fill="#8bc5ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">D10 / T16  →  SCL_1</text>
+<text x="735" y="612" fill="#5eead4" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">D11 / R17  →  SDA_1</text>
+<text x="1144" y="612" fill="#ffca76" font-size="21" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">0x29</text>
 </g>
 </svg>

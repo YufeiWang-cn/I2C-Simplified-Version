@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "i2c_wyf.h"
+#include "vl53l0x_platform.h"
 
 enum {
     VL53L0X_BAD_ID = -10,
@@ -24,7 +25,56 @@ typedef struct {
     uint32_t xtalk_q16;   /* MCPS in unsigned Q16.16 */
 } VL53L0X_Profile;
 
-/* One sensor at 0x29, serialized callers. Initialize once per hardware reset.
+typedef enum {
+    VL53L0X_FILTER_OFF,
+    VL53L0X_FILTER_MEDIAN,
+    VL53L0X_FILTER_MEAN,
+    VL53L0X_FILTER_EMA,
+    VL53L0X_FILTER_KALMAN
+} VL53L0X_FilterMode;
+
+#define VL53L0X_MAX_WINDOW 15U
+
+typedef struct {
+    VL53L0X_FilterMode mode;
+    uint8_t window;           /* Median (odd) or moving mean, 1..15 */
+    uint16_t alpha_permille;  /* EMA weight of newest sample, 1..1000 */
+    uint16_t process_mm2;     /* Kalman Q per sample, 1..65535 */
+    uint16_t noise_mm2;       /* Kalman R per observation, 1..65535 */
+} VL53L0X_FilterConfig;
+
+typedef struct {
+    uint16_t raw_mm, filtered_mm;
+} VL53L0X_Reading;
+
+/* Allocate one context per independent AXI I2C bus, each with a single
+ * VL53L0X at address 0x29. Serialize calls. Only Open initializes a context.
+ * The diagnostic fields describe the last hardware operation. */
+typedef struct {
+    VL53L0X_Dev_t dev;
+    VL53L0X_Profile profile;
+    const char *step;
+    int api_status, range_status;
+    uint8_t ready, has_offset, recovered;
+    VL53L0X_FilterConfig filter;
+    struct {
+        uint16_t window[VL53L0X_MAX_WINDOW];
+        uint8_t count, next;
+        uint32_t estimate_q16, variance_q16;
+    } history;
+} VL53L0X_Context;
+
+/* A NULL profile runs fresh SPAD management. Filter is initially OFF.
+ * SetFilter resets the history. Sample only updates history and *out
+ * for a complete measurement with a valid ST range status. */
+int VL53L0X_Open(VL53L0X_Context *ctx, UINTPTR base, const VL53L0X_Profile *saved);
+int VL53L0X_SetFilter(VL53L0X_Context *ctx, const VL53L0X_FilterConfig *config);
+int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out);
+int VL53L0X_Refresh(VL53L0X_Context *ctx);
+int VL53L0X_Offset(VL53L0X_Context *ctx, u16 target_mm, VL53L0X_Profile *out);
+int VL53L0X_XTalk(VL53L0X_Context *ctx, u16 target_mm, VL53L0X_Profile *out);
+
+/* Compatibility API for one sensor. Initialize once per hardware reset.
  * NULL selects fresh SPAD management and the sensor's factory offset.
  * VHV and phase are recalibrated on every boot, including profile loads. */
 int VL53L0X_Init(UINTPTR base);

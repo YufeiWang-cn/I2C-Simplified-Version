@@ -79,8 +79,8 @@
 <path d="M643 489L643 514" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M638 506L643 514L648 506" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="643" cy="479" r="8" fill="#0c192b" stroke="#d1b3ff" stroke-width="3"/>
-<text x="669" y="486" fill="#d1b3ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">RX   EE → NACK</text>
-<text x="1142" y="486" fill="#d1b3ff" font-size="20" font-weight="500" text-anchor="end">主机结束读</text>
+<text x="669" y="486" fill="#d1b3ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">RX   EE → RX_REPLY</text>
+<text x="1142" y="486" fill="#d1b3ff" font-size="20" font-weight="500" text-anchor="end">主机 NACK</text>
 <path d="M643 538L643 563" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M638 555L643 563L648 555" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="643" cy="528" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
@@ -94,9 +94,9 @@
 <text x="213" y="652" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">ACK → STOP → FINISH → IDLE</text>
 <text x="1155" y="652" fill="#ff929d" font-size="21" font-weight="650" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">DONE + NACK</text>
 <circle cx="48" cy="689" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
-<text x="68" y="696" fill="#ffca76" font-size="21" font-weight="650" text-anchor="start">半周期超时</text>
+<text x="68" y="696" fill="#ffca76" font-size="21" font-weight="650" text-anchor="start">总线超时</text>
 <text x="213" y="696" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">直接释放 SCL 和 SDA，回到 IDLE</text>
 <text x="1155" y="696" fill="#ffca76" font-size="21" font-weight="650" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">DONE + BUS_TIMEOUT</text>
-<text x="37" y="735" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="start">字节按十六进制标注。读末尾的主机 NACK 是正常结束，失败时 RX 保留原值。</text>
+<text x="37" y="735" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="start">连续读时 RX_REPLY 在中间字节发 ACK，末字节发 NACK。任一阶段失败都保留上次 RX。</text>
 </g>
 </svg>

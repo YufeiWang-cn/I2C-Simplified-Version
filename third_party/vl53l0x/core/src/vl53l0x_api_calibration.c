@@ -48,17 +48,80 @@
 uint32_t refArrayQuadrants[4] = {REF_ARRAY_SPAD_10, REF_ARRAY_SPAD_5,
 		REF_ARRAY_SPAD_0, REF_ARRAY_SPAD_5 };
 
+/* Local calibration policy. Keep each signal and SPAD count paired with
+ * its distance. Reject invalid shots and isolated returns before computing
+ * ST's means. A transport/measurement error still aborts immediately. */
+#define CAL_SHOTS 50
+#ifndef VL53L0X_CAL_MIN_VALID
+#define VL53L0X_CAL_MIN_VALID 40
+#endif
+#ifndef VL53L0X_CAL_TOLERANCE_MM
+#define VL53L0X_CAL_TOLERANCE_MM 20
+#endif
+#if VL53L0X_CAL_MIN_VALID < 1 || VL53L0X_CAL_MIN_VALID > CAL_SHOTS
+#error "VL53L0X_CAL_MIN_VALID must be in [1, 50]"
+#endif
+#if VL53L0X_CAL_TOLERANCE_MM < 0 || VL53L0X_CAL_TOLERANCE_MM > 65535
+#error "VL53L0X_CAL_TOLERANCE_MM must be in [0, 65535]"
+#endif
+
+struct calibration_sums {
+	uint32_t count, range, spads;
+	FixPoint1616_t signal;
+};
+
+static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
+		struct calibration_sums *sum)
+{
+	struct shot {
+		uint16_t range, spads;
+		FixPoint1616_t signal;
+	} sorted[CAL_SHOTS];
+	VL53L0X_RangingMeasurementData_t result = {0};
+	int i, count = 0, twice_median;
+
+	for (i = 0; i < CAL_SHOTS; ++i) {
+		VL53L0X_Error status = VL53L0X_PerformSingleRangingMeasurement(
+			Dev, &result);
+		int pos;
+
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
+		if (result.RangeStatus != 0)
+			continue;
+
+		for (pos = count; pos > 0 && sorted[pos - 1].range >
+				result.RangeMilliMeter; --pos)
+			sorted[pos] = sorted[pos - 1];
+		sorted[pos].range = result.RangeMilliMeter;
+		sorted[pos].spads = result.EffectiveSpadRtnCount / 256;
+		sorted[pos].signal = result.SignalRateRtnMegaCps;
+		++count;
+	}
+	if (count < VL53L0X_CAL_MIN_VALID)
+		return VL53L0X_ERROR_RANGE_ERROR;
+
+	/* Use twice the distance so even sample counts preserve half mm. */
+	twice_median = sorted[(count - 1) / 2].range + sorted[count / 2].range;
+	for (i = 0; i < count; ++i) {
+		if (abs(2 * sorted[i].range - twice_median) >
+				2 * VL53L0X_CAL_TOLERANCE_MM)
+			continue;
+		sum->range += sorted[i].range;
+		sum->spads += sorted[i].spads;
+		sum->signal += sorted[i].signal;
+		++sum->count;
+	}
+	return sum->count >= VL53L0X_CAL_MIN_VALID ?
+		VL53L0X_ERROR_NONE : VL53L0X_ERROR_RANGE_ERROR;
+}
+
 VL53L0X_Error VL53L0X_perform_xtalk_calibration(VL53L0X_DEV Dev,
 			FixPoint1616_t XTalkCalDistance,
 			FixPoint1616_t *pXTalkCompensationRateMegaCps)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint32_t sum_ranging = 0;
-	uint16_t sum_spads = 0;
-	FixPoint1616_t sum_signalRate = 0;
-	FixPoint1616_t total_count = 0;
-	uint8_t xtalk_meas = 0;
-	VL53L0X_RangingMeasurementData_t RangingMeasurementData;
+	struct calibration_sums sum = {0};
 	FixPoint1616_t xTalkStoredMeanSignalRate;
 	FixPoint1616_t xTalkStoredMeanRange;
 	FixPoint1616_t xTalkStoredMeanRtnSpads;
@@ -80,46 +143,16 @@ VL53L0X_Error VL53L0X_perform_xtalk_calibration(VL53L0X_DEV Dev,
 				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD, 0);
 	}
 
-	/* Perform 50 measurements and compute the averages */
-	if (Status == VL53L0X_ERROR_NONE) {
-		sum_ranging = 0;
-		sum_spads = 0;
-		sum_signalRate = 0;
-		total_count = 0;
-		for (xtalk_meas = 0; xtalk_meas < 50; xtalk_meas++) {
-			Status = VL53L0X_PerformSingleRangingMeasurement(Dev,
-				&RangingMeasurementData);
-
-			if (Status != VL53L0X_ERROR_NONE)
-				break;
-
-			/* The range is valid when RangeStatus = 0 */
-			if (RangingMeasurementData.RangeStatus == 0) {
-				sum_ranging = sum_ranging +
-					RangingMeasurementData.RangeMilliMeter;
-				sum_signalRate = sum_signalRate +
-				RangingMeasurementData.SignalRateRtnMegaCps;
-				sum_spads = sum_spads +
-				RangingMeasurementData.EffectiveSpadRtnCount
-					/ 256;
-				total_count = total_count + 1;
-			}
-		}
-
-		/* no valid values found */
-		if (Status == VL53L0X_ERROR_NONE && total_count == 0)
-			Status = VL53L0X_ERROR_RANGE_ERROR;
-
-	}
-
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = collect_calibration(Dev, &sum);
 
 	if (Status == VL53L0X_ERROR_NONE) {
 		/* FixPoint1616_t / uint16_t = FixPoint1616_t */
-		xTalkStoredMeanSignalRate = sum_signalRate / total_count;
+		xTalkStoredMeanSignalRate = sum.signal / sum.count;
 		xTalkStoredMeanRange = (FixPoint1616_t)(
-			((uint64_t)sum_ranging << 16) / total_count);
+			((uint64_t)sum.range << 16) / sum.count);
 		xTalkStoredMeanRtnSpads = (FixPoint1616_t)((uint32_t)(
-			sum_spads << 16) / total_count);
+			sum.spads << 16) / sum.count);
 
 		/* Round Mean Spads to Whole Number.
 		 * Typically the calculated mean SPAD count is a whole number
@@ -192,14 +225,11 @@ VL53L0X_Error VL53L0X_perform_offset_calibration(VL53L0X_DEV Dev,
 			int32_t *pOffsetMicroMeter)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint32_t sum_ranging = 0;
-	FixPoint1616_t total_count = 0;
-	VL53L0X_RangingMeasurementData_t RangingMeasurementData;
+	struct calibration_sums sum = {0};
 	FixPoint1616_t StoredMeanRange;
 	uint32_t StoredMeanRangeAsInt;
 	uint32_t CalDistanceAsInt_mm;
 	uint8_t SequenceStepEnabled;
-	int meas = 0;
 
 	if (CalDistanceMilliMeter <= 0)
 		Status = VL53L0X_ERROR_INVALID_PARAMS;
@@ -225,35 +255,13 @@ VL53L0X_Error VL53L0X_perform_offset_calibration(VL53L0X_DEV Dev,
 		Status = VL53L0X_SetLimitCheckEnable(Dev,
 				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD, 0);
 
-	/* Perform 50 measurements and compute the averages */
-	if (Status == VL53L0X_ERROR_NONE) {
-		sum_ranging = 0;
-		total_count = 0;
-		for (meas = 0; meas < 50; meas++) {
-			Status = VL53L0X_PerformSingleRangingMeasurement(Dev,
-					&RangingMeasurementData);
-
-			if (Status != VL53L0X_ERROR_NONE)
-				break;
-
-			/* The range is valid when RangeStatus = 0 */
-			if (RangingMeasurementData.RangeStatus == 0) {
-				sum_ranging = sum_ranging +
-					RangingMeasurementData.RangeMilliMeter;
-				total_count = total_count + 1;
-			}
-		}
-
-		/* no valid values found */
-		if (Status == VL53L0X_ERROR_NONE && total_count == 0)
-			Status = VL53L0X_ERROR_RANGE_ERROR;
-	}
-
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = collect_calibration(Dev, &sum);
 
 	if (Status == VL53L0X_ERROR_NONE) {
 		/* FixPoint1616_t / uint16_t = FixPoint1616_t */
-		StoredMeanRange = (FixPoint1616_t)(((uint64_t)sum_ranging << 16)
-			/ total_count);
+		StoredMeanRange = (FixPoint1616_t)(((uint64_t)sum.range << 16)
+			/ sum.count);
 
 		StoredMeanRangeAsInt = (StoredMeanRange + 0x8000) >> 16;
 
@@ -902,7 +910,7 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 
 			signalRateDiff = abs(peakSignalRateRef - targetRefRate);
 
-			if (peakSignalRateRef > targetRefRate) {
+			if (peakSignalRateRef >= targetRefRate) {
 				/* Select the spad map that provides the
 				 * measurement closest to the target rate,
 				 * either above or below it.

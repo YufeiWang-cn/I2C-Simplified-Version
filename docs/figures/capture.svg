@@ -41,6 +41,6 @@
 <rect x="1057.5" y="292" width="107" height="50" rx="6" fill="#12263d" stroke="#5eead4" stroke-width="1.8"/>
 <text x="1111" y="324" fill="#5eead4" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">EE</text>
 <path d="M32 365H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="33" y="403" fill="#e9f2ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">03 ACK    06 RX    07 NACK    08 STOP    0C FINISH    00 IDLE</text>
+<text x="33" y="403" fill="#e9f2ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">03 ACK    06 RX    07 RX_REPLY    08 STOP    0C FINISH    00 IDLE</text>
 </g>
 </svg>

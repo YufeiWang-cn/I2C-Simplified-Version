@@ -1,11 +1,12 @@
 /* Link the actual ST core and board adapter. Only the I2C device is modelled. */
 #include "vl53l0x.h"
 #include "sensor_model.h"
+#include "vl53l0x_api.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
-#define BASE ((UINTPTR)0x40000000U)
+#define BASE ((UINTPTR)SENSOR_BASE)
 
 static unsigned word(unsigned reg)
 {
@@ -120,11 +121,294 @@ static void test_init_errors(void)
     assert(!sensor.starts);
 }
 
+static void test_calibration_quality(void)
+{
+    VL53L0X_Profile saved = {7, 0, 1000, 0};
+    static const uint16_t spikes[] = {850, 1500, 500, 301, 320, 1867};
+    static const uint16_t split[] = {
+        210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210
+    };
+
+    boot();
+    sensor.distance_mm = 97;
+    sensor.invalid_from = 2;  /* Only the first measurement is valid. */
+    assert(VL53L0X_CalibrateOffset(BASE, 100, &saved) == VL53L0X_CAL_FAILED);
+    assert(sensor.starts == 50 && saved.offset_um == 1000);
+    assert(VL53L0X_CalibrateOffset(BASE, 100, &saved) == VL53L0X_NOT_READY);
+
+    boot();
+    sensor.distance_mm = 97;
+    sensor.samples = spikes;
+    sensor.sample_count = 6;
+    sensor.invalid_from = 47; /* 40 inliers, six spikes and four invalid shots. */
+    assert(VL53L0X_CalibrateOffset(BASE, 100, &saved) == 0);
+    assert(saved.offset_um == 3000 && word(0x28) == 12);
+
+    sensor_reset();
+    assert(VL53L0X_InitWithProfile(BASE, &saved) == 0);
+    sensor.distance_mm = 560;
+    sensor.samples = spikes;
+    sensor.sample_count = 6;
+    sensor.invalid_from = 47;
+    assert(VL53L0X_CalibrateXTalk(BASE, 600, &saved) == 0);
+    assert(saved.xtalk_q16 == 1093 && word(0x20) == (1093 >> 3));
+
+    sensor_reset();
+    assert(VL53L0X_InitWithProfile(BASE, &saved) == 0);
+    sensor.distance_mm = 560;
+    sensor.invalid_from = 40; /* 39 valid samples cannot produce a profile. */
+    assert(VL53L0X_CalibrateXTalk(BASE, 600, &saved) == VL53L0X_CAL_FAILED);
+    assert(saved.xtalk_q16 == 1093 && saved.offset_um == 3000);
+
+    boot();
+    sensor.distance_mm = 97;
+    sensor.samples = split;
+    sensor.sample_count = 11; /* 50 valid but only 39 agree with the median. */
+    assert(VL53L0X_CalibrateOffset(BASE, 100, &saved) == VL53L0X_CAL_FAILED);
+    assert(saved.xtalk_q16 == 1093 && saved.offset_um == 3000);
+}
+
+static void test_reference_and_poll_limits(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_Reading reading;
+    sensor_reset();
+    sensor.spad_exact = 1;
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    assert(sensor.spad_samples == 5 && ctx.profile.spads == 7);
+    sensor.start_busy = VL53L0X_DEFAULT_MAX_LOOP - 1;
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(sensor.start_polls == VL53L0X_DEFAULT_MAX_LOOP);
+    sensor.start_busy = VL53L0X_DEFAULT_MAX_LOOP;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_TIMEOUT);
+    assert(sensor.start_polls == VL53L0X_DEFAULT_MAX_LOOP);
+}
+
+static void test_sigma(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_Profile saved = {7, 0, 0, 1093};
+    VL53L0X_RangingMeasurementData_t fresh = {0}, reused = { .RangeStatus = 2 };
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    sensor.distance_mm = 500;
+    sensor.signal = 32;
+    sensor.ambient = 441;
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &fresh) == 0);
+    uint32_t sigma = ctx.dev.Data.SigmaEstimate;
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &reused) == 0);
+    assert(sigma == ctx.dev.Data.SigmaEstimate && fresh.RangeStatus == 1);
+    assert(reused.RangeStatus == fresh.RangeStatus);
+
+    boot();
+    sensor.signal = 32;
+    u16 mm = 59;
+    /* Q9.7 rates bracketing the old 32-bit MCPS-to-kcps overflow. */
+    for (unsigned ambient = 8388; ambient <= 8390; ++ambient) {
+        sensor.ambient = (uint16_t)ambient;
+        assert(VL53L0X_ReadSingle(BASE, &mm) == VL53L0X_INVALID_RANGE);
+        assert(mm == 59 && VL53L0X_LastRangeStatus() == 1);
+    }
+    sensor.ambient = UINT16_MAX;
+    assert(VL53L0X_ReadSingle(BASE, &mm) == VL53L0X_INVALID_RANGE);
+    assert(mm == 59 && VL53L0X_LastRangeStatus() == 1);
+}
+
+static void test_recovery(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_Reading reading = {123, 456};
+    sensor_reset();
+    sensor.version = 0;
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == I2C_WYF_INCOMPATIBLE);
+    assert(sensor.version_checks == 1 && !sensor.reads && !sensor.writes);
+    assert(!sensor.recoveries && !ctx.ready);
+
+    sensor_reset();
+    sensor.probe_error = I2C_WYF_BUS_TIMEOUT;
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    assert(ctx.recovered && sensor.recoveries == 1);
+    sensor.io_error = I2C_WYF_LINE_ERROR;
+    assert(VL53L0X_Sample(&ctx, &reading) == I2C_WYF_LINE_ERROR);
+    assert(sensor.recoveries == 1 && !ctx.ready);
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+
+    sensor_reset();
+    sensor.io_error = I2C_WYF_LINE_ERROR;
+    assert(VL53L0X_Init(BASE) == I2C_WYF_LINE_ERROR);
+    assert(sensor.reads == 2 && !sensor.writes && sensor.recoveries == 1);
+
+    sensor_reset();
+    sensor.probe_error = I2C_WYF_LINE_ERROR;
+    sensor.recover_error = I2C_WYF_BUS_TIMEOUT;
+    assert(VL53L0X_Init(BASE) == I2C_WYF_BUS_TIMEOUT);
+    assert(sensor.reads == 1 && !sensor.writes && sensor.recoveries == 1);
+    assert(!strcmp(VL53L0X_LastStep(), "bus recovery"));
+
+    sensor_reset();
+    sensor.probe_error = I2C_WYF_POLL_TIMEOUT;
+    assert(VL53L0X_Init(BASE) == I2C_WYF_POLL_TIMEOUT);
+    assert(sensor.reads == 1 && !sensor.writes && !sensor.recoveries);
+    sensor_reset();
+    sensor.probe_error = I2C_WYF_NACK;
+    assert(VL53L0X_Init(BASE) == I2C_WYF_NACK);
+    assert(sensor.reads == 1 && !sensor.writes && !sensor.recoveries);
+}
+
+static u16 measure(VL53L0X_Context *ctx, SensorModel *s, u16 mm)
+{
+    VL53L0X_Reading reading;
+    unsigned bursts = s->result_bursts;
+    s->distance_mm = mm;
+    assert(VL53L0X_Sample(ctx, &reading) == I2C_WYF_OK);
+    assert(s->result_bursts == bursts + 1U && reading.raw_mm == mm);
+    return reading.filtered_mm;
+}
+
+static void test_filters(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_FilterConfig cfg = { .mode = VL53L0X_FILTER_MEDIAN, .window = 3 };
+    VL53L0X_Reading reading = {123, 456};
+    sensor_reset();
+    assert(VL53L0X_Open(NULL, BASE, NULL) == I2C_WYF_INVALID);
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    assert(VL53L0X_SetFilter(&ctx, NULL) == I2C_WYF_INVALID);
+    assert(VL53L0X_Sample(&ctx, NULL) == I2C_WYF_INVALID);
+    assert(measure(&ctx, &sensor, 301) == 301);
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(measure(&ctx, &sensor, 100) == 100);
+    assert(measure(&ctx, &sensor, 101) == 101);
+    sensor.invalid = 1;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    assert(ctx.history.count == 2);
+    sensor.invalid = 0;
+    cfg.window = 2;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == I2C_WYF_INVALID);
+    assert(measure(&ctx, &sensor, 1200) == 101); /* History preserved. */
+    assert(measure(&ctx, &sensor, 105) == 105);
+
+    cfg.mode = VL53L0X_FILTER_MEAN;
+    cfg.window = VL53L0X_MAX_WINDOW + 1;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == I2C_WYF_INVALID);
+    cfg.window = 2;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(measure(&ctx, &sensor, 50) == 50);
+    assert(measure(&ctx, &sensor, 100) == 75);
+    assert(measure(&ctx, &sensor, 200) == 150);
+
+    cfg.mode = VL53L0X_FILTER_EMA;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == I2C_WYF_INVALID);
+    cfg.alpha_permille = 250;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(measure(&ctx, &sensor, 200) == 200);
+    assert(measure(&ctx, &sensor, 100) == 175);
+    assert(measure(&ctx, &sensor, 100) == 156);
+
+    cfg.mode = VL53L0X_FILTER_KALMAN;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == I2C_WYF_INVALID);
+    cfg.process_mm2 = cfg.noise_mm2 = 4;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(measure(&ctx, &sensor, 100) == 100);
+    assert(measure(&ctx, &sensor, 400) == 300); /* K = 2/3 */
+    assert(measure(&ctx, &sensor, 100) == 175); /* K = 5/8 */
+    cfg.process_mm2 = cfg.noise_mm2 = UINT16_MAX;
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(measure(&ctx, &sensor, 100) == 100);
+    assert(measure(&ctx, &sensor, 400) == 300);
+
+    VL53L0X_Profile saved;
+    sensor.distance_mm = 98;
+    assert(VL53L0X_Offset(&ctx, 100, &saved) == 0);
+    assert(saved.offset_um == 2000 && ctx.history.count == 0);
+    assert(measure(&ctx, &sensor, 500) == 500);
+}
+
+static void test_two_buses(void)
+{
+    VL53L0X_Context a, b;
+    VL53L0X_Profile saved = {7, 0, 1000, 0};
+    VL53L0X_FilterConfig cfg = { .mode = VL53L0X_FILTER_MEAN, .window = 3 };
+    VL53L0X_Reading reading = {123, 456};
+    sensor_reset();
+    assert(VL53L0X_Open(&a, BASE, NULL) == 0);
+    assert(VL53L0X_Open(&b, SENSOR_B_BASE, &saved) == 0);
+    assert(sensor.spad_samples && !sensor_b.spad_samples);
+    assert(VL53L0X_SetFilter(&a, &cfg) == 0);
+    assert(VL53L0X_SetFilter(&b, &cfg) == 0);
+    assert(measure(&a, &sensor, 100) == 100);
+    assert(measure(&b, &sensor_b, 600) == 600);
+    assert(measure(&a, &sensor, 200) == 150);
+    assert(measure(&b, &sensor_b, 900) == 750);
+
+    sensor.fail_low_byte = 1;
+    assert(VL53L0X_Sample(&a, &reading) == I2C_WYF_NACK);
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    assert(!a.ready && b.ready && a.history.count == 2);
+    assert(VL53L0X_Sample(&a, &reading) == VL53L0X_NOT_READY);
+    assert(VL53L0X_Refresh(&b) == 0);
+    assert(measure(&b, &sensor_b, 300) == 600);
+    sensor_b.distance_mm = 560;
+    assert(VL53L0X_XTalk(&b, 600, &saved) == 0);
+    assert(saved.xtalk_q16 == 1093 && b.history.count == 0);
+}
+
+/* Cover every burst in a complete boot to calibrated measurement sequence.
+ * The failing request must be the last one issued, including late failures
+ * after enough samples would already have been available for calibration. */
+static int run_chain(unsigned fail_at)
+{
+    VL53L0X_Profile saved = {0};
+    u16 mm = 42;
+    sensor_reset();
+    sensor.fail_at = fail_at;
+    int rc = VL53L0X_Init(BASE);
+    if (!rc)
+        rc = VL53L0X_RefreshReference(BASE);
+    if (!rc) {
+        sensor.distance_mm = 97;
+        rc = VL53L0X_CalibrateOffset(BASE, 100, &saved);
+        if (rc)
+            assert(saved.spads == 0);
+    }
+    if (!rc) {
+        sensor.distance_mm = 560;
+        rc = VL53L0X_CalibrateXTalk(BASE, 600, &saved);
+        if (rc)
+            assert(saved.xtalk_q16 == 0 && saved.offset_um == 3000);
+    }
+    if (!rc) {
+        rc = VL53L0X_ReadSingle(BASE, &mm);
+        if (rc)
+            assert(mm == 42);
+    }
+    return rc;
+}
+
+static void test_each_nack(void)
+{
+    assert(run_chain(0) == 0);
+    unsigned total = sensor.reads + sensor.writes;
+    for (unsigned i = 1; i <= total; ++i) {
+        assert(run_chain(i) == I2C_WYF_NACK);
+        assert(sensor.reads + sensor.writes == i && !sensor.recoveries);
+    }
+    printf("PASS: %u injected transaction failures through calibration and ranging\n", total);
+}
+
 int main(void)
 {
     test_ranging();
     test_factory_calibration();
     test_init_errors();
-    puts("PASS: ST core boot, SPAD, VHV/phase, offset, crosstalk, restore and failures");
+    test_calibration_quality();
+    test_reference_and_poll_limits();
+    test_sigma();
+    test_recovery();
+    test_filters();
+    test_two_buses();
+    test_each_nack();
+    puts("PASS: ST reference, offset and crosstalk calibration, sigma, recovery, filters and dual buses");
     return 0;
 }

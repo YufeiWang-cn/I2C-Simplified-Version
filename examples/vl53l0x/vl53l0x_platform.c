@@ -3,26 +3,23 @@
 #include "sleep.h"
 
 #define ADDRESS_7BIT 0x29U
-#define BUS_POLLS    1000000U
 
-/* Each byte is an independent I2C register transaction. Use single-shot
- * ranging only, so the result block stays stable between STOP conditions.
- * Validate the entire span up front to avoid wrapping into SYSRANGE_START.
- */
+/* Preserve the ST register span, including the 12-byte result block, in
+ * one I2C transaction. Reject spans that would wrap to SYSRANGE_START. */
 static VL53L0X_Error transfer(VL53L0X_DEV dev, uint8_t reg, uint8_t *data,
                               uint32_t count, int reading)
 {
-    if (dev == NULL || data == NULL || count == 0U || count > 256U - reg)
+    if (dev == NULL || data == NULL || count == 0U ||
+        count > I2C_WYF_MAX_BYTES || count > 256U - reg)
         return VL53L0X_ERROR_INVALID_PARAMS;
 
-    for (uint32_t i = 0; i < count && dev->io_error == I2C_WYF_OK; ++i) {
-        uint8_t index = (uint8_t)(reg + i);
+    if (dev->io_error == I2C_WYF_OK) {
         if (reading)
-            dev->io_error = I2C_WYF_Read8(dev->base, ADDRESS_7BIT, index,
-                                          &data[i], BUS_POLLS);
+            dev->io_error = I2C_WYF_Read(dev->base, ADDRESS_7BIT, reg,
+                                         data, count, VL53L0X_BUS_POLLS);
         else
-            dev->io_error = I2C_WYF_Write8(dev->base, ADDRESS_7BIT, index,
-                                           data[i], BUS_POLLS);
+            dev->io_error = I2C_WYF_Write(dev->base, ADDRESS_7BIT, reg,
+                                          data, count, VL53L0X_BUS_POLLS);
     }
 
     if (dev->io_error != I2C_WYF_OK) {

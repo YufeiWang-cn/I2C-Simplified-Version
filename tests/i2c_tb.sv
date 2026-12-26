@@ -5,9 +5,13 @@ module i2c_tb #(
     parameter integer CLK_HZ = 125000000,
     parameter integer I2C_HZ = 100000
 );
-    localparam integer HALF_CLK_NS = 500000000 / CLK_HZ;
-    localparam integer HALF_BUS_NS = 2 * HALF_CLK_NS *
-                                     ((CLK_HZ + 2*I2C_HZ - 1) / (2*I2C_HZ));
+    // Round up at the simulator's 1 ps precision, not to integer ns.
+    localparam realtime HALF_CLK_NS = $ceil(500000000000.0 / CLK_HZ) / 1000.0;
+    localparam integer MIN_PERIOD_NS = 1000000000 / I2C_HZ;
+    localparam integer HALF_BUS_NS = MIN_PERIOD_NS / 2;
+    localparam bit FAST = I2C_HZ > 100000;
+    localparam integer MIN_LOW_NS = FAST ? 1300 : 4700;
+    localparam integer MIN_HIGH_NS = FAST ? 600 : 4000;
     reg clk = 0, rst_n = 0, en = 0, wr_rd = 0;
     reg [6:0] slave_addr;
     reg [7:0] reg_addr, data_wr;
@@ -33,29 +37,31 @@ module i2c_tb #(
     always @(sda) if (check_bus) begin
         last_change = $time;
         if (scl && !sda) begin
-            if (starts > stops && $time - last_rise < 4700)
+            if (starts > stops && $time - last_rise < (FAST ? 600 : 4700))
                 $fatal(1, "tSU;STA");
-            if (last_stop && $time - last_stop < 4700)
+            if (last_stop && $time - last_stop < MIN_LOW_NS)
                 $fatal(1, "tBUF");
             starts = starts + 1;
             last_start = $time;
         end
         if (scl && sda) begin
-            if ($time - last_rise < 4000) $fatal(1, "tSU;STO");
+            if ($time - last_rise < MIN_HIGH_NS) $fatal(1, "tSU;STO");
             stops = stops + 1;
             last_stop = $time;
         end
     end
     always @(posedge scl) if (check_bus) begin
-        if ($time - last_fall < HALF_BUS_NS) $fatal(1, "SCL low too short");
-        if ($time - last_change < 250) $fatal(1, "tSU;DAT");
+        if ($time - last_fall < MIN_LOW_NS) $fatal(1, "tLOW");
+        if ($time - last_change < (FAST ? 100 : 250)) $fatal(1, "tSU;DAT");
+        if (last_rise && $time - last_rise < MIN_PERIOD_NS)
+            $fatal(1, "SCL faster than configured");
         last_rise = $time;
         pulses = pulses + 1;
     end
     always @(negedge scl) if (check_bus) begin
-        if (last_rise && $time - last_rise < HALF_BUS_NS)
-            $fatal(1, "SCL high too short");
-        if ($time - last_start < 4000) $fatal(1, "tHD;STA");
+        if (last_rise && $time - last_rise < MIN_HIGH_NS)
+            $fatal(1, "tHIGH");
+        if ($time - last_start < MIN_HIGH_NS) $fatal(1, "tHD;STA");
         last_fall = $time;
     end
 
@@ -189,7 +195,7 @@ module i2c_tb #(
         launch(0, 0, 0);
         @(negedge scl);
         #100 rst_n = 0;
-        en = 0;
+        en = 1; // Reset masks BUSY even when en is high.
         #100;
         if ({status,data_rd,scl,sda} !== {4'h0,8'h00,2'b11}) $fatal(1, "Abort failed");
         $display("PASS i2c_tb: CLK=%0d I2C=%0d, write/read/Sr/NACK/stretch/timeout/reset",

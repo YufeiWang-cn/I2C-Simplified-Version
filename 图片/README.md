@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [完整上板流程](../README.md#接入开发板) · [标靶校准](../docs/calibration.md)
 
-按接线、时序和调试顺序阅读。所有图均为可缩放的 SVG，点击可单独查看。蓝色和绿色分别表示时序图里的 SCL 和 SDA，紫色标记每个字节后的应答位。
+按接线、时序和调试顺序阅读。除监视器的演示截图外，所有图均为可缩放的 SVG，点击可单独查看。蓝色和绿色分别表示时序图里的 SCL 和 SDA，紫色标记每个字节后的应答位。
 
 ## 从板卡接到传感器
 
@@ -28,6 +28,12 @@
 
 ![读操作，从寄存器 C0 读回 EE](../docs/timing/read.svg)
 
+![传感器结果块的 12 字节连续读，从末两个字节提取距离](../docs/timing/burst.svg)
+
+![SDA 在第三个时钟释放，紧接 STOP](../docs/timing/clear.svg)
+
+连续访问和总线清除由 [burst_tb](../tests/burst_tb.sv) 产生，两张图与上面的读写图都由 [timing.py](../tests/timing.py) 自动核对。
+
 ![读写路径与故障分支](../docs/figures/transactions.svg)
 
 ## 从调试信号到串口
@@ -37,6 +43,10 @@
 运行 `python3 tests/run.py --vcd` 后，打开 `build/i2c.vcd`，将 `state`、`status`、`data_rd` 设为十六进制，查看约 596–726 µs。图中是默认参数下的仿真记录。[板上 ILA 探针和采样深度](../README.md#上板排查)另有说明。
 
 ![串口预期输出，距离仅为示例](../docs/figures/serial.svg)
+
+![PC 本地监视器的模拟双传感器数据](../docs/figures/monitor.png)
+
+[运行监视器](../README.md#实时曲线与导出)可查看演示数据，或经 USB 串口采集开发板输出。示例图片使用模拟数据。
 
 ## 传感器与校准
 

@@ -6,7 +6,7 @@ proc init_gui { IPINST } {
   set CLK_HZ [ipgui::add_param $IPINST -name "CLK_HZ" -parent $Page_0]
   set_property tooltip {Match the actual s00_axi_aclk frequency.} $CLK_HZ
   set I2C_HZ [ipgui::add_param $IPINST -name "I2C_HZ" -parent $Page_0]
-  set_property tooltip {Requested Standard-mode SCL frequency.} $I2C_HZ
+  set_property tooltip {Target SCL in Hz (1000-400000). Above 100000 requires Fast-mode wiring.} $I2C_HZ
   set C_S00_AXI_DATA_WIDTH [ipgui::add_param $IPINST -name "C_S00_AXI_DATA_WIDTH" -parent ${Page_0} -widget comboBox]
   set_property tooltip {Width of S_AXI data bus} ${C_S00_AXI_DATA_WIDTH}
   set C_S00_AXI_ADDR_WIDTH [ipgui::add_param $IPINST -name "C_S00_AXI_ADDR_WIDTH" -parent ${Page_0}]

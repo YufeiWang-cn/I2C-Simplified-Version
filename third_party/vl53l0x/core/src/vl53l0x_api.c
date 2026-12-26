@@ -2242,17 +2242,13 @@ VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 		Byte = StartStopByte;
 		if (Status == VL53L0X_ERROR_NONE) {
 			/* Wait until start bit has been cleared */
-			LoopNb = 0;
-			do {
-				if (LoopNb > 0)
-					Status = VL53L0X_RdByte(Dev,
+			for (LoopNb = 0; LoopNb < VL53L0X_DEFAULT_MAX_LOOP; ++LoopNb) {
+				Status = VL53L0X_RdByte(Dev,
 					VL53L0X_REG_SYSRANGE_START, &Byte);
-				LoopNb = LoopNb + 1;
-			} while (((Byte & StartStopByte) == StartStopByte)
-				&& (Status == VL53L0X_ERROR_NONE)
-				&& (LoopNb < VL53L0X_DEFAULT_MAX_LOOP));
-
-			if (LoopNb >= VL53L0X_DEFAULT_MAX_LOOP)
+				if (Status != VL53L0X_ERROR_NONE || !(Byte & StartStopByte))
+					break;
+			}
+			if (LoopNb == VL53L0X_DEFAULT_MAX_LOOP)
 				Status = VL53L0X_ERROR_TIME_OUT;
 
 		}

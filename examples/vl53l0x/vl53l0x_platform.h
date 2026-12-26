@@ -5,6 +5,8 @@
 #include "vl53l0x_def.h"
 #include "xil_types.h"
 
+#define VL53L0X_BUS_POLLS 1000000U
+
 #ifdef __cplusplus
 extern "C" {
 #endif

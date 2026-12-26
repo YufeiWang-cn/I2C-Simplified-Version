@@ -16,8 +16,13 @@ jobs:
       - name: Install HDL tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog yosys
+          sudo apt-get install -y iverilog yosys tcl
       - name: Simulate the packaged RTL and test the C driver
         run: python3 tests/run.py
       - name: Check Xilinx 7-series synthesis and both bidirectional pins
         run: yosys -q -s tests/synth.ys
+      - name: Check monitor, Vivado project script and documentation
+        run: |
+          node tests/monitor.js
+          tclsh tests/vivado_smoke.tcl
+          python3 tests/docs.py

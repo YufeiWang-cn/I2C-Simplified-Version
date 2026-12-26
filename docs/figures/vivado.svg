@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="530" viewBox="0 0 1200 530" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="601" viewBox="0 0 1200 601" role="img" aria-labelledby="title desc">
 <title id="title">Vivado  ·  处理器与自定义 IP</title>
 <desc id="desc">PS7 GP0 主接口通过 AXI 互连访问 S00_AXI，共享 100 MHz。使用 Processor System Reset 低有效复位。</desc>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
-<rect x="0" y="0" width="1200" height="530" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="0" y="0" width="1200" height="601" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
 <text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">Vivado  ·  处理器与自定义 IP</text>
 <text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">BLOCK DESIGN    /    PS + PL</text>
@@ -48,8 +48,15 @@
 <rect x="834" y="335" width="334" height="95" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
 <text x="1001" y="372" fill="#ffca76" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">peripheral_aresetn</text>
 <text x="1001" y="405" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">s00_axi_aresetn</text>
-<path d="M32 460H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="34" y="502" fill="#8bc5ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">PS   /   DDR  +  FIXED_IO</text>
-<text x="1166" y="502" fill="#5eead4" font-size="21" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">PL   /   scl  +  sda   (inout)</text>
+<text x="187" y="493" fill="#5eead4" font-size="21" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">IRQ_F2P</text>
+<path d="M450 486L342 486" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M350 481L342 486L350 491" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M834 486L726 486" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M734 481L726 486L734 491" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="588" y="493" fill="#5eead4" font-size="21" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">xlconcat</text>
+<text x="1001" y="493" fill="#5eead4" font-size="21" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">irq   /   LEVEL_HIGH</text>
+<path d="M32 535H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="576" fill="#8bc5ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">PS   /   DDR  +  FIXED_IO</text>
+<text x="1166" y="576" fill="#5eead4" font-size="21" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">PL   /   scl  +  sda   (inout)</text>
 </g>
 </svg>

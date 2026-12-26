@@ -1,14 +1,15 @@
 `timescale 1ns / 1ps
 
 // Vivado IP top level. Keep the original module name and AXI port names.
-module i2c_wyf_v1_0 #(
+module i2c_wyf_v2_0 #(
     parameter integer C_S00_AXI_DATA_WIDTH = 32,
-    parameter integer C_S00_AXI_ADDR_WIDTH = 6,
+    parameter integer C_S00_AXI_ADDR_WIDTH = 12,
     parameter integer CLK_HZ = 125000000,
     parameter integer I2C_HZ = 100000
 ) (
     output wire [7:0] data_rd,
     output wire [7:0] state,
+    output wire       irq,
     inout  wire       scl,
     inout  wire       sda,
 
@@ -40,14 +41,15 @@ module i2c_wyf_v1_0 #(
     input  wire       s00_axi_rready
 );
 
-    i2c_wyf_v1_0_S00_AXI #(
+    i2c_wyf_v2_0_S00_AXI #(
         .C_S_AXI_DATA_WIDTH(C_S00_AXI_DATA_WIDTH),
         .C_S_AXI_ADDR_WIDTH(C_S00_AXI_ADDR_WIDTH),
         .CLK_HZ(CLK_HZ),
         .I2C_HZ(I2C_HZ)
-    ) i2c_wyf_v1_0_S00_AXI_inst (
+    ) i2c_wyf_v2_0_S00_AXI_inst (
         .data_rd(data_rd),
         .state(state),
+        .irq(irq),
         .scl(scl),
         .sda(sda),
         .S_AXI_ACLK(s00_axi_aclk),

@@ -3,17 +3,25 @@
 
 #include <stdint.h>
 
+#define SENSOR_BASE   0x40000000U
+#define SENSOR_B_BASE 0x40010000U
+
 /* Deterministic register fixture for ST's single-shot API. */
 typedef struct {
-    uint16_t distance_mm;
+    uint16_t distance_mm, signal, ambient;
+    const uint16_t *samples;
+    unsigned sample_count, invalid_from;
     int invalid, stuck, io_error; /* Signal failure, never ready, bus error. */
     int stuck_nvm, stuck_start, stuck_irq, fail_low_byte, range_error;
     unsigned reads, writes, nvm_reads, vhv, phase, spad_samples;
-    unsigned starts, clears, sleep_us;
+    unsigned starts, clears, result_bursts;
+    unsigned start_busy, start_polls, fail_at, version_checks, recoveries;
+    uint32_t version;
+    int pending, spad_exact, probe_error, recover_error;
     uint8_t page, regs[8][256];
 } SensorModel;
 
-extern SensorModel sensor;
+extern SensorModel sensor, sensor_b;
 void sensor_reset(void);
 
 #endif

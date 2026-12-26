@@ -7,7 +7,14 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 ## Local changes
 
 - Normalize text to UTF-8, LF and remove trailing whitespace.
-- In `vl53l0x_api.c`, propagate NVM errors before SPAD setup, bound reset polling, and check the final interrupt readback even on the last retry.
-- In `vl53l0x_api_calibration.c`, widen 50-sample distance sums and fixed-point intermediates, use signed offset subtraction, preserve sample acquisition failures, and handle an exact match to the initial SPAD reference target.
+- In `vl53l0x_api.c`, propagate NVM errors before SPAD setup, bound reset polling, and honor the final read of both the start bit and the interrupt status.
+- In `vl53l0x_api_core.c`, use the current hardware status in the sigma estimator. Widen fixed-point signal, ambient and crosstalk conversions to avoid wraparound, including at the former 65.536 MCPS boundary.
+- In `vl53l0x_api_calibration.c`, accept an exact reference rate both at the first trial and after adding SPADs. Use wider distance sums and fixed-point intermediates, signed offset subtraction and the quality check below.
+
+## Calibration quality check
+
+Both target-based calibrations request 50 unfiltered shots. An API error aborts the run. The local code computes the median distance among shots with `RangeStatus == 0`, then averages only shots within ±20 mm of that median. Signal and SPAD measurements stay paired with the corresponding distance. Fewer than 40 retained shots produce `VL53L0X_ERROR_RANGE_ERROR`.
+
+These are project defaults for a stationary target. They are independent of the display filter. To change the thresholds, compile `vl53l0x_api_calibration.c` with `-DVL53L0X_CAL_MIN_VALID=40` (1–50) and `-DVL53L0X_CAL_TOLERANCE_MM=20` (0–65535 mm) adjusted for your setup. The check cannot detect a consistently misplaced target.
 
 Compile all five C files as GNU C99 with `core/inc` and `examples/vl53l0x` on the include path. Run [the integration tests](../../tests/c/test_sensor.c) after updating the core.

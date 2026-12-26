@@ -7,7 +7,7 @@
 #include <string.h>
 
 static u8 bank[256];
-static unsigned transfers, fail_at, delays;
+static unsigned transfers, bursts, fail_at, delays;
 #define BASE ((UINTPTR)bank)
 
 static int bus(UINTPTR base, u8 addr7, u32 polls)
@@ -17,20 +17,31 @@ static int bus(UINTPTR base, u8 addr7, u32 polls)
     return transfers == fail_at ? I2C_WYF_NACK : I2C_WYF_OK;
 }
 
-int I2C_WYF_Read8(UINTPTR base, u8 addr7, u8 reg, u8 *value, u32 polls)
+int I2C_WYF_Read(UINTPTR base, u8 addr7, u8 reg, u8 *data, u32 count, u32 polls)
 {
-    int rc = bus(base, addr7, polls);
-    if (rc == I2C_WYF_OK)
-        *value = bank[reg];
-    return rc;
+    ++bursts;
+    assert(count > 0 && count <= I2C_WYF_MAX_BYTES && count <= 256U - reg);
+    for (u32 i = 0; i < count; ++i) {
+        int rc = bus(base, addr7, polls);
+        if (rc)
+            return rc;
+        /* Deliberately model partial updates to test the ST adapter. */
+        data[i] = bank[reg + i];
+    }
+    return I2C_WYF_OK;
 }
 
-int I2C_WYF_Write8(UINTPTR base, u8 addr7, u8 reg, u8 value, u32 polls)
+int I2C_WYF_Write(UINTPTR base, u8 addr7, u8 reg, const u8 *data, u32 count, u32 polls)
 {
-    int rc = bus(base, addr7, polls);
-    if (rc == I2C_WYF_OK)
-        bank[reg] = value;
-    return rc;
+    ++bursts;
+    assert(count > 0 && count <= I2C_WYF_MAX_BYTES && count <= 256U - reg);
+    for (u32 i = 0; i < count; ++i) {
+        int rc = bus(base, addr7, polls);
+        if (rc)
+            return rc;
+        bank[reg + i] = data[i];
+    }
+    return I2C_WYF_OK;
 }
 
 void usleep(unsigned int usec)
@@ -61,10 +72,12 @@ static void test_registers(void)
 
     for (unsigned i = 0; i < sizeof bytes; ++i)
         bytes[i] = (uint8_t)(i + 1U);
+    unsigned before = bursts;
     assert(VL53L0X_WriteMulti(&dev, 0x14, bytes, 12) == VL53L0X_ERROR_NONE);
     assert(!memcmp(&bank[0x14], bytes, sizeof bytes));
     assert(VL53L0X_ReadMulti(&dev, 0x14, readback, 12) == VL53L0X_ERROR_NONE);
     assert(!memcmp(bytes, readback, sizeof bytes));
+    assert(bursts == before + 2);
     assert(VL53L0X_PollingDelay(&dev) == VL53L0X_ERROR_NONE);
     assert(delays == 1 && dev.io_error == I2C_WYF_OK);
 }
@@ -73,8 +86,9 @@ static void test_invalid(void)
 {
     VL53L0X_Dev_t dev = { .base = BASE };
     unsigned before = transfers;
-    uint8_t bytes[4] = {0};
+    uint8_t bytes[I2C_WYF_MAX_BYTES + 1] = {0};
 
+    assert(VL53L0X_ReadMulti(&dev, 0, bytes, sizeof bytes) == VL53L0X_ERROR_INVALID_PARAMS);
     assert(VL53L0X_WriteMulti(&dev, 0xFD, bytes, 4) == VL53L0X_ERROR_INVALID_PARAMS);
     assert(VL53L0X_ReadMulti(&dev, 1, bytes, UINT32_MAX) == VL53L0X_ERROR_INVALID_PARAMS);
     assert(VL53L0X_ReadMulti(&dev, 0, bytes, 0) == VL53L0X_ERROR_INVALID_PARAMS);
@@ -115,6 +129,6 @@ int main(void)
     test_registers();
     test_invalid();
     test_first_error();
-    puts("PASS: VL53L0X platform byte order, bounds and first I/O error");
+    puts("PASS: VL53L0X burst transfers, byte order, bounds and first I/O error");
     return 0;
 }

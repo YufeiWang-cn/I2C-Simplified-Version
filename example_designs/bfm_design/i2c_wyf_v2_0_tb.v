@@ -1,7 +1,7 @@
 
 `timescale 1 ns / 1 ps
 
-`include "i2c_wyf_v1_0_tb_include.vh"
+`include "i2c_wyf_v2_0_tb_include.vh"
 
 // lite_response Type Defines
 `define RESPONSE_OKAY 2'b00
@@ -16,7 +16,7 @@
 `define S00_AXI_ADDRESS_BUS_WIDTH 32
 `define S00_AXI_MAX_DATA_SIZE (`S00_AXI_DATA_BUS_WIDTH*`S00_AXI_MAX_BURST_LENGTH)/8
 
-module i2c_wyf_v1_0_tb;
+module i2c_wyf_v2_0_tb;
 	reg tb_ACLK;
 	reg tb_ARESETn;
 
@@ -114,7 +114,7 @@ module i2c_wyf_v1_0_tb;
 			$display("---------------------------------------------------------");
 
 			S00_AXI_mtestvectorlite = 0;
-			S00_AXI_mtestAddress = `S00_AXI_SLAVE_ADDRESS;
+			S00_AXI_mtestAddress = `S00_AXI_SLAVE_ADDRESS + 32'h40; // TX buffer only, never ENABLE
 			S00_AXI_mtestProtection_lite = 0;
 			S00_AXI_mtestdatasizelite = `S00_AXI_MAX_DATA_SIZE;
 

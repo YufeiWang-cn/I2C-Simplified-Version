@@ -1,4 +1,4 @@
-"""Render the two checked transactions from pin transitions in nanoseconds."""
+"""Decode the v2 bus traces and draw annotated, pin-derived SVG figures."""
 from pathlib import Path
 import sys
 
@@ -10,8 +10,7 @@ INK = "#e9f2ff"
 MUTED = "#a3b8d0"
 
 
-def render(name):
-    read = name == "read"
+def transitions(name):
     trace = Path("build", name + ".trace").read_text().splitlines()
     points = [tuple(map(int, row.split())) for row in trace]
     events, samples = [], []
@@ -20,6 +19,92 @@ def render(name):
             events.append((t, "P" if data else ("Sr" if events else "S")))
         if clk and not old_clk:
             samples.append((t, data))
+    return points, events, samples
+
+
+def block_plot(name):
+    clear = name == "clear"
+    points, events, samples = transitions(name)
+    if clear:
+        if [e for _, e in events] != ["P"] or [b for _, b in samples] != [0, 0, 1, 0]:
+            raise ValueError("Expected three recovery clocks, then STOP")
+    else:
+        if [e for _, e in events] != ["S", "Sr", "P"] or len(samples) != 137:
+            raise ValueError("Incorrect block read framing")
+        if not (samples[18][0] < events[1][0] < samples[19][0]):
+            raise ValueError("Repeated START misplaced")
+        bits = samples[:18] + samples[19:-1]
+        values = [sum(b << (7 - j) for j, (_, b) in enumerate(bits[i:i+8]))
+                  for i in range(0, len(bits), 9)]
+        if values != [0x52, 0x14, 0x53, 0x58, 0, 1, 0, 0, 0, 0x12, 0x34, 0, 0x80, 1, 0x2c]:
+            raise ValueError("Unexpected register block")
+        if [b for _, b in bits[8::9]] != [0]*14 + [1]:
+            raise ValueError("Unexpected ACK/NACK")
+    a, b = points[0][0], points[-1][0]
+
+    def x(t):
+        return 106 + (t-a) * 1214 / (b-a)
+
+    title = "BUS CLEAR    /    SDA RELEASE" if clear else "BURST READ    /    12 BYTES"
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="352" '
+           'viewBox="0 0 1360 352" role="img" aria-labelledby="title">',
+           f'<title id="title">{title} (digital simulation)</title>',
+           '<rect width="1360" height="352" rx="18" fill="#0c192b"/>',
+           '<g font-family="Consolas, DejaVu Sans Mono, monospace">']
+
+    def label(px, py, value, color=INK, size=20, anchor="middle"):
+        svg.append(f'<text x="{px:.1f}" y="{py}" text-anchor="{anchor}" '
+                   f'font-size="{size}" font-weight="600" fill="{color}">{value}</text>')
+
+    def line(x1, y1, x2, y2, color="#263b54", width=1):
+        svg.append(f'<path d="M{x1:.1f} {y1}L{x2:.1f} {y2}" stroke="{color}" '
+                   f'stroke-width="{width}"/>')
+
+    label(32, 45, title, INK, 26, "start")
+    label(1324, 44, f"RTL SIM    /    {(b-a)/1000:.2f} us", MUTED, 20, "end")
+    line(32, 65, 1328, 65)
+    period = samples[1][0] - samples[0][0]
+    if clear:
+        for i, (t, bit) in enumerate(samples):
+            px = x(t + period/4)
+            label(px, 104, ["CLK 1", "CLK 2", "CLK 3", "STOP"][i], BLUE if i < 3 else AMBER)
+            label(px, 281, ["LOW", "LOW", "RELEASED", ""][i], MINT)
+        release = next(t for t, clk, data in points if not clk and data)
+        line(x(release), 116, x(release), 251, MINT, 1.5)
+    else:
+        for i, byte in enumerate(values):
+            left = x(bits[i*9][0]-period/2)
+            right = x(bits[i*9+8][0]-period/2)
+            px = (left+right)/2
+            color = BLUE if i<3 else (AMBER if i>=13 else MINT)
+            label(px, 103, f"{byte:02X}", color, 23)
+            line(left, 115, right, 115, color, 3)
+            label(px, 279, ["W", "REG", "R"][i] if i<3 else f"D{i-3}", color, 18)
+            line(x(bits[i*9+8][0]+period/4), 125,
+                 x(bits[i*9+8][0]+period/4), 250, PURPLE, 3)
+    for t, _ in events:
+        line(x(t), 120, x(t), 249, AMBER, 2)
+    for ch, high, color, signal in [(1, 139, BLUE, "SCL"), (2, 204, MINT, "SDA")]:
+        label(31, high+25, signal, color, 22, "start")
+        d = f"M106 {high+35*(1-points[0][ch])}"
+        for previous, point in zip(points, points[1:]):
+            if point[ch] != previous[ch]:
+                d += f"H{x(point[0]):.1f}V{high+35*(1-point[ch])}"
+        svg.append(f'<path d="{d}H1320" fill="none" stroke="{color}" '
+                   f'stroke-width="{3 if clear else 2}" stroke-linejoin="round"/>')
+    line(32, 295, 1328, 295)
+    label(33, 330, "SDA held low at entry" if clear else "D10 + D11    0x012C = 300 mm",
+          AMBER, 20, "start")
+    label(1324, 330, "3 recovery pulses + STOP" if clear else "9th clock    14 ACK + 1 NACK",
+          MINT if clear else PURPLE, 20, "end")
+    return "\n".join(svg + ["</g>", "</svg>", ""])
+
+
+def render(name):
+    if name in ('clear', 'burst'):
+        return block_plot(name)
+    read = name == 'read'
+    points, events, samples = transitions(name)
 
     # SCL also rises once to prepare Sr and once to prepare P.
     if [e for _, e in events] != (["S", "Sr", "P"] if read else ["S", "P"]):
@@ -98,7 +183,7 @@ def render(name):
 
 
 if __name__ == "__main__":
-    for transaction in ("read", "write"):
+    for transaction in ("read", "write", "burst", "clear"):
         out = Path("docs/timing", transaction + ".svg")
         figure = render(transaction)
         if "--check" in sys.argv:
@@ -107,4 +192,4 @@ if __name__ == "__main__":
         else:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(figure, encoding="utf-8")
-    print("PASS timing: decoded pin traces match both README figures")
+    print("PASS timing: decoded pin traces match all four README figures")

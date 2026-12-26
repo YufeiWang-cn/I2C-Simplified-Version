@@ -1,8 +1,8 @@
-# Runtime Tcl commands to interact with - i2c_wyf_v1_0
+# Runtime Tcl commands to interact with - i2c_wyf_v2_0
 
 # Sourcing design address info tcl
 set bd_path [get_property DIRECTORY [current_project]]/[current_project].srcs/[current_fileset]/bd
-source ${bd_path}/i2c_wyf_v1_0_include.tcl
+source ${bd_path}/i2c_wyf_v2_0_include.tcl
 
 # jtag axi master interface hardware name, change as per your design.
 set jtag_axi_master hw_axi_1
@@ -17,6 +17,8 @@ if { [llength [get_hw_axi_txns -quiet]] } {
 
 # Test all lite slaves.
 set wdata_1 abcd1234
+# Exercise a TX word without writing ENABLE.
+set s00_axi_addr [format %08X [expr {$s00_axi_addr + 0x40}]]
 
 # Test: S00_AXI
 # Create a write transaction at s00_axi_addr address

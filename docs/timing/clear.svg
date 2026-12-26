@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="352" viewBox="0 0 1360 352" role="img" aria-labelledby="title">
+<title id="title">BUS CLEAR    /    SDA RELEASE (digital simulation)</title>
+<rect width="1360" height="352" rx="18" fill="#0c192b"/>
+<g font-family="Consolas, DejaVu Sans Mono, monospace">
+<text x="32.0" y="45" text-anchor="start" font-size="26" font-weight="600" fill="#e9f2ff">BUS CLEAR    /    SDA RELEASE</text>
+<text x="1324.0" y="44" text-anchor="end" font-size="20" font-weight="600" fill="#a3b8d0">RTL SIM    /    50.10 us</text>
+<path d="M32.0 65L1328.0 65" stroke="#263b54" stroke-width="1"/>
+<text x="409.3" y="104" text-anchor="middle" font-size="20" font-weight="600" fill="#8bc5ff">CLK 1</text>
+<text x="409.3" y="281" text-anchor="middle" font-size="20" font-weight="600" fill="#5eead4">LOW</text>
+<text x="652.0" y="104" text-anchor="middle" font-size="20" font-weight="600" fill="#8bc5ff">CLK 2</text>
+<text x="652.0" y="281" text-anchor="middle" font-size="20" font-weight="600" fill="#5eead4">LOW</text>
+<text x="894.8" y="104" text-anchor="middle" font-size="20" font-weight="600" fill="#8bc5ff">CLK 3</text>
+<text x="894.8" y="281" text-anchor="middle" font-size="20" font-weight="600" fill="#5eead4">RELEASED</text>
+<text x="1137.5" y="104" text-anchor="middle" font-size="20" font-weight="600" fill="#ffca76">STOP</text>
+<text x="1137.5" y="281" text-anchor="middle" font-size="20" font-weight="600" fill="#5eead4"></text>
+<path d="M725.0 116L725.0 251" stroke="#5eead4" stroke-width="1.5"/>
+<path d="M1198.3 120L1198.3 249" stroke="#ffca76" stroke-width="2"/>
+<text x="31.0" y="164" text-anchor="start" font-size="22" font-weight="600" fill="#8bc5ff">SCL</text>
+<path d="M106 139H227.5V174H348.6V139H470.2V174H591.3V139H712.9V174H834.1V139H955.6V174H1076.8V139H1320" fill="none" stroke="#8bc5ff" stroke-width="3" stroke-linejoin="round"/>
+<text x="31.0" y="229" text-anchor="start" font-size="22" font-weight="600" fill="#5eead4">SDA</text>
+<path d="M106 239H725.0V204H967.8V239H1198.3V204H1320" fill="none" stroke="#5eead4" stroke-width="3" stroke-linejoin="round"/>
+<path d="M32.0 295L1328.0 295" stroke="#263b54" stroke-width="1"/>
+<text x="33.0" y="330" text-anchor="start" font-size="20" font-weight="600" fill="#ffca76">SDA held low at entry</text>
+<text x="1324.0" y="330" text-anchor="end" font-size="20" font-weight="600" fill="#5eead4">3 recovery pulses + STOP</text>
+</g>
+</svg>

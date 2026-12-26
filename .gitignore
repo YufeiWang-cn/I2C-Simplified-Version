@@ -2,3 +2,6 @@
 *.vcd
 *.vvp
 __pycache__/
+/.Xil/
+/vivado*.jou
+/vivado*.log

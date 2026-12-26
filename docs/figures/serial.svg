@@ -1,27 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="363" viewBox="0 0 1200 363" role="img" aria-labelledby="title desc">
-<title id="title">串口  ·  启动后看这三行</title>
+<title id="title">串口  ·  从初始化到距离输出</title>
 <desc id="desc">串口输出格式示例。地址、模块和校准正常后才进入测距循环。距离数据为示例。</desc>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
 <rect x="0" y="0" width="1200" height="363" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
-<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">串口  ·  启动后看这三行</text>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">串口  ·  从初始化到距离输出</text>
 <text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">EXAMPLE    /    115200 8N1</text>
 <path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="54" cy="129" r="16" fill="#0c192b" stroke="#8bc5ff" stroke-width="2.5"/>
 <text x="54" y="136" fill="#8bc5ff" font-size="19" font-weight="650" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">1</text>
-<text x="94" y="136" fill="#8bc5ff" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">VL53L0X boot, mode=0</text>
+<text x="94" y="136" fill="#8bc5ff" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">sensor=0 ready ID=0xEE recovered=0</text>
 <path d="M790 110v37" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="831" y="136" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">程序已运行，处于测距模式</text>
+<text x="831" y="136" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">初始化通过，未执行总线清除</text>
 <circle cx="54" cy="199" r="16" fill="#0c192b" stroke="#5eead4" stroke-width="2.5"/>
 <text x="54" y="206" fill="#5eead4" font-size="19" font-weight="650" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">2</text>
-<text x="94" y="206" fill="#5eead4" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">VL53L0X ready, ID=0xEE, SPAD + VHV + phase OK</text>
+<text x="94" y="206" fill="#5eead4" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">sensor,raw_mm,filtered_mm</text>
 <path d="M790 180v37" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="831" y="206" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">型号与参考校准检查通过</text>
+<text x="831" y="206" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">通道、原始值、滤波值</text>
 <circle cx="54" cy="269" r="16" fill="#0c192b" stroke="#ffca76" stroke-width="2.5"/>
 <text x="54" y="276" fill="#ffca76" font-size="19" font-weight="650" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">3</text>
-<text x="94" y="276" fill="#ffca76" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">Distance: 300 mm</text>
+<text x="94" y="276" fill="#ffca76" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">0,300,300</text>
 <path d="M790 250v37" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="831" y="276" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">有效距离，单位为毫米</text>
+<text x="831" y="276" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">一条有效样本，单位为毫米</text>
 <path d="M32 305H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="37" y="344" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="start">日志格式来自示例程序。300 mm 仅作演示，移动目标后应观察到读数随之变化。</text>
 </g>

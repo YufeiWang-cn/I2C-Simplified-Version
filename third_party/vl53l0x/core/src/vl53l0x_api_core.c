@@ -1441,7 +1441,7 @@ VL53L0X_Error VL53L0X_get_total_xtalk_rate(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 
 	uint8_t xtalkCompEnable;
-	FixPoint1616_t totalXtalkMegaCps;
+	uint64_t totalXtalkMegaCps;
 	FixPoint1616_t xtalkPerSpadMegaCps;
 
 	*ptotal_xtalk_rate_mcps = 0;
@@ -1458,7 +1458,7 @@ VL53L0X_Error VL53L0X_get_total_xtalk_rate(VL53L0X_DEV Dev,
 
 			/* FixPoint1616 * FixPoint 8:8 = FixPoint0824 */
 			totalXtalkMegaCps =
-				pRangingMeasurementData->EffectiveSpadRtnCount *
+				(uint64_t)pRangingMeasurementData->EffectiveSpadRtnCount *
 				xtalkPerSpadMegaCps;
 
 			/* FixPoint0824 >> 8 = FixPoint1616 */
@@ -1723,6 +1723,8 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	FixPoint1616_t diff1_mcps;
 	FixPoint1616_t diff2_mcps;
+	uint64_t ambientRatio;
+	int64_t signalDifference;
 	FixPoint1616_t sqr1;
 	FixPoint1616_t sqr2;
 	FixPoint1616_t sqrSum;
@@ -1753,8 +1755,10 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	 * confines of the 32 Fix1616 type.
 	 */
 
+	/* Q9.7 rates can exceed 65.536 MCPS. Keep conversions wide until
+	 * after division, including the ratio's saturation below. */
 	ambientRate_kcps =
-		(pRangingMeasurementData->AmbientRateRtnMegaCps * 1000) >> 16;
+		((uint64_t)pRangingMeasurementData->AmbientRateRtnMegaCps * 1000) >> 16;
 
 	correctedSignalRate_mcps =
 		pRangingMeasurementData->SignalRateRtnMegaCps;
@@ -1769,13 +1773,9 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	/* Signal rate measurement provided by device is the
 	 * peak signal rate, not average.
 	 */
-	peakSignalRate_kcps = (totalSignalRate_mcps * 1000);
-	peakSignalRate_kcps = (peakSignalRate_kcps + 0x8000) >> 16;
-
-	xTalkCompRate_kcps = xTalkCompRate_mcps * 1000;
-
-	if (xTalkCompRate_kcps > cMaxXTalk_kcps)
-		xTalkCompRate_kcps = cMaxXTalk_kcps;
+	peakSignalRate_kcps = ((uint64_t)totalSignalRate_mcps * 1000 + 0x8000) >> 16;
+	xTalkCompRate_kcps = xTalkCompRate_mcps > cMaxXTalk_kcps / 1000 ?
+		cMaxXTalk_kcps : xTalkCompRate_mcps * 1000;
 
 	if (Status == VL53L0X_ERROR_NONE) {
 
@@ -1840,12 +1840,9 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		sigmaEstimateP1 = cPulseEffectiveWidth_centi_ns;
 
 		/* ((FixPoint1616 << 16)* uint32)/uint32 = FixPoint1616 */
-		sigmaEstimateP2 = (ambientRate_kcps << 16)/peakSignalRate_kcps;
-		if (sigmaEstimateP2 > cAmbToSignalRatioMax) {
-			/* Clip to prevent overflow. Will ensure safe
-			 * max result. */
-			sigmaEstimateP2 = cAmbToSignalRatioMax;
-		}
+		ambientRatio = ((uint64_t)ambientRate_kcps << 16) / peakSignalRate_kcps;
+		sigmaEstimateP2 = ambientRatio > cAmbToSignalRatioMax ?
+			cAmbToSignalRatioMax : (FixPoint1616_t)ambientRatio;
 		sigmaEstimateP2 *= cAmbientEffectiveWidth_centi_ns;
 
 		sigmaEstimateP3 = 2 * VL53L0X_isqrt(vcselTotalEventsRtn * 12);
@@ -1861,18 +1858,18 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		 * 500 is added to ensure rounding when integer division
 		 * truncates.
 		 */
-		diff1_mcps = (((peakSignalRate_kcps << 16) -
-			2 * xTalkCompRate_kcps) + 500)/1000;
+		signalDifference = ((int64_t)peakSignalRate_kcps << 16) -
+			2 * xTalkCompRate_kcps;
+		if (signalDifference < 0)
+			signalDifference = -signalDifference;
+		diff1_mcps = (signalDifference + 500) / 1000;
 
 		/* vcselRate + xtalkCompRate */
-		diff2_mcps = ((peakSignalRate_kcps << 16) + 500)/1000;
+		diff2_mcps = (((uint64_t)peakSignalRate_kcps << 16) + 500) / 1000;
 
 		/* Shift by 8 bits to increase resolution prior to the
 		 * division */
-		diff1_mcps <<= 8;
-
-		/* FixPoint0824/FixPoint1616 = FixPoint2408 */
-		xTalkCorrection	 = abs((int32_t) (diff1_mcps/diff2_mcps));
+		xTalkCorrection = ((uint64_t)diff1_mcps << 8) / diff2_mcps;
 
 		/* FixPoint2408 << 8 = FixPoint1616 */
 		xTalkCorrection <<= 8;
@@ -2044,6 +2041,9 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 	 */
 
 	DeviceRangeStatusInternal = ((DeviceRangeStatus & 0x78) >> 3);
+	/* The estimator runs before the final PAL status is available. Use
+	 * this shot's hardware result, never the caller's previous output. */
+	pRangingMeasurementData->RangeStatus = DeviceRangeStatusInternal == 11 ? 0 : 255;
 
 	if (DeviceRangeStatusInternal == 0 ||
 		DeviceRangeStatusInternal == 5 ||

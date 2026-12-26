@@ -7,7 +7,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 BUILD = Path("build")
-DRIVER = "drivers/i2c_wyf_v1_0/src"
+DRIVER = "drivers/i2c_wyf_v2_0/src"
 DEMO = "examples/vl53l0x"
 ST = "third_party/vl53l0x/core"
 
@@ -20,6 +20,25 @@ def rtl_sources():
     """Compile the sources listed in the actual Vivado package."""
     ip = ET.parse("component.xml")
     ns = {"s": "http://www.spiritconsortium.org/XMLSchema/SPIRIT/1685-2009"}
+    root = ip.getroot()
+    if root.findtext("s:version", namespaces=ns) != "2.0":
+        raise ValueError("Expected IP version 2.0")
+    for params in ("s:parameters/s:parameter", "s:model/s:modelParameters/s:modelParameter"):
+        values = {p.findtext("s:name", namespaces=ns): p.findtext("s:value", namespaces=ns)
+                  for p in root.findall(params, ns)}
+        if values["C_S00_AXI_ADDR_WIDTH"] != "12" or values["C_S00_AXI_DATA_WIDTH"] != "32":
+            raise ValueError("Package must fully decode 4 KiB on a 32-bit AXI port")
+    block = root.find("s:memoryMaps/s:memoryMap/s:addressBlock", ns)
+    offsets = {p.findtext("s:name", namespaces=ns): p.findtext("s:value", namespaces=ns)
+               for p in block.findall("s:parameters/s:parameter", ns)}
+    if (block.findtext("s:range", namespaces=ns) != "4096" or
+            offsets.get("OFFSET_BASE_PARAM") != "C_S00_AXI_BASEADDR" or
+            offsets.get("OFFSET_HIGH_PARAM") != "C_S00_AXI_HIGHADDR"):
+        raise ValueError("Address block must bind the BSP base and high address parameters")
+    pins = {p.findtext("s:name", namespaces=ns): p.findtext("s:wire/s:direction", namespaces=ns)
+            for p in root.findall("s:model/s:ports/s:port", ns)}
+    if any(pins[k] != d for k, d in (("scl", "inout"), ("sda", "inout"), ("irq", "out"))):
+        raise ValueError("Wrong I/O directions")
     groups = {}
     for group in ip.findall("s:fileSets/s:fileSet", ns):
         files = [node.text for node in group.findall("s:file/s:name", ns)]
@@ -51,7 +70,9 @@ def host_tests():
         check(exe)
 
     saved = "-DWYF_PROFILE={7,0,-3000,0}"
-    for opts in ([], ["-DWYF_MODE=WYF_OFFSET"],
+    dual = ["-DWYF_SECOND_BASEADDR=0x40010000", "-DWYF_SECOND_PROFILE={8,0,500,0}",
+            "-DWYF_FILTER_MODE=VL53L0X_FILTER_KALMAN", "-DWYF_SAMPLE_GAP_MS=0"]
+    for opts in ([], dual, ["-DWYF_MODE=WYF_OFFSET"],
                  ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved]):
         check(*cc, *opts, "-fsyntax-only", DEMO + "/main.c")
     run_test("test_driver", DRIVER + "/i2c_wyf.c", DRIVER + "/i2c_wyf_selftest.c")
@@ -81,6 +102,11 @@ def main():
     # PYNQ-Z1 walkthrough: PS FCLK_CLK0 drives the AXI bus at 100 MHz.
     simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=100000000"])
     simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=10000000", "-Pi2c_tb.I2C_HZ=73000"])
+    simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=75000000"])
+    simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=100000000", "-Pi2c_tb.I2C_HZ=400000"])
+    simulate(rtl, "burst_tb", flags=["+trace"])
+    for clock in (10000000, 100000000):
+        simulate(rtl, "burst_tb", [f"-Pburst_tb.CLK_HZ={clock}", "-Pburst_tb.I2C_HZ=400000"])
     check(sys.executable, "tests/timing.py", *([] if args.update_figures else ["--check"]))
 
 
