@@ -1,0 +1,76 @@
+/* Run the board application unchanged. Only the application's inter-round
+ * delay drives this script. ST's internal delays stay in sensor_model.c. */
+#include "vl53l0x.h"
+#include "board_config.h"
+#include "sensor_model.h"
+#include "xil_printf.h"
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+
+int ranging_main(void);
+
+void xil_printf(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+}
+
+#if WYF_MODE == WYF_RANGE
+static unsigned rounds;
+
+void app_delay(unsigned int usec)
+{
+    assert(usec == 100000U);
+    ++rounds;
+    assert(rounds <= 13);
+    if (rounds == 1) {
+        /* Profile restored only on channel 0, after a recoverable probe. */
+        assert(sensor.recoveries == 1 && !sensor.spad_samples);
+        assert(!sensor_b.recoveries && sensor_b.spad_samples);
+        assert(sensor.regs[0][0x28] == 0 && sensor.regs[0][0x29] == 2);
+        assert(sensor.regs[0][0x20] == 0 && sensor.regs[0][0x21] == (1093 >> 3));
+        assert(sensor_b.regs[0][0x28] == 0 && sensor_b.regs[0][0x29] == 0);
+        assert(sensor_b.regs[0][0x20] == 0 && sensor_b.regs[0][0x21] == 0);
+    }
+    if (rounds == 5)
+        sensor.invalid = 1;
+    if (rounds == 10) {
+        sensor.invalid = 0;
+        sensor.distance_mm = 899;
+    }
+    if (rounds == 11)
+        sensor.io_error = I2C_WYF_NACK;
+    if (rounds == 13)
+        sensor_b.io_error = I2C_WYF_NACK;
+}
+#endif
+
+int main(void)
+{
+    sensor_reset();
+#if WYF_MODE == WYF_OFFSET
+    uint16_t shots[50];
+    for (unsigned i = 0; i < 50; ++i)
+        shots[i] = i % 2 ? 99 : 100;
+    sensor.samples = shots;
+    sensor.sample_count = 50;
+#elif WYF_MODE == WYF_XTALK
+    sensor.apply_offset = 1;
+    sensor.distance_mm = 559; /* 560 mm with the restored offset. */
+#endif
+#if WYF_MODE != WYF_RANGE
+    assert(ranging_main() == 0);
+    assert(sensor.starts == 50);
+#else
+    sensor.probe_error = I2C_WYF_BUS_TIMEOUT;
+    sensor.apply_offset = 1;
+    sensor.distance_mm = 99;
+    sensor_b.distance_mm = 300;
+    assert(ranging_main() == 1); /* Stops only after both channels fail. */
+    assert(rounds == 13 && sensor.starts == 11 && sensor_b.starts == 13);
+#endif
+    return 0;
+}

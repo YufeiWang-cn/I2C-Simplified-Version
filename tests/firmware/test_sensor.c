@@ -104,6 +104,97 @@ static void test_factory_calibration(void)
     assert(sensor.reads == 0 && sensor.writes == 0);
 }
 
+static void check_offset(VL53L0X_Context *ctx, int32_t expected)
+{
+    int32_t readback = 1;
+    assert(word(0x28) == ((uint16_t)(expected / 250) & 0x0fffU));
+    assert(VL53L0X_GetOffsetCalibrationDataMicroMeter(&ctx->dev, &readback) == 0);
+    assert(readback == expected);
+    assert(ctx->dev.Data.CurrentParameters.RangeOffsetMicroMeters == expected);
+}
+
+static void test_offset_precision(void)
+{
+    /* The first 'higher' shots read base + 1, the rest read base. Only
+     * the first 'valid' shots are accepted. Correct a 900 mm test reading
+     * after reloading each profile on a freshly reset sensor. */
+    static const struct {
+        unsigned target, base, higher, valid;
+        int32_t offset_um;
+        unsigned corrected;
+    } cases[] = {
+        {100,  99, 25, 50,     500,  901},
+        {100, 100, 25, 50,    -500,  900},
+        {100,  98, 25, 50,    1500,  902},
+        {100, 101, 25, 50,   -1500,  899},
+        {100,  99, 35, 40,     250,  900}, /* +125 um tie */
+        {100, 100,  5, 40,    -250,  900}, /* -125 um tie */
+        {100,  99, 36, 40,       0,  900},
+        {100, 100,  4, 40,       0,  900},
+        {600,  89,  0, 50,  511000, 1411},
+        {100, 612,  0, 50, -512000,  388}
+    };
+    VL53L0X_Context ctx;
+    VL53L0X_Profile saved;
+    const VL53L0X_Profile previous = {7, 0, 5000, 1093};
+    uint16_t shots[50];
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        sensor_reset();
+        sensor.apply_offset = 1;
+        assert(VL53L0X_Open(&ctx, BASE, &previous) == 0);
+        check_offset(&ctx, previous.offset_um);
+        assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_TCC, 1) == 0);
+        for (unsigned j = 0; j < 50; ++j)
+            shots[j] = (uint16_t)(cases[i].base + (j < cases[i].higher));
+        sensor.samples = shots;
+        sensor.sample_count = 50;
+        sensor.invalid_from = cases[i].valid + 1;
+        assert(VL53L0X_Offset(&ctx, cases[i].target, &saved) == 0);
+        assert(sensor.starts == 50 && (sensor.regs[0][1] & 0x10));
+        assert(saved.offset_um == cases[i].offset_um && !saved.xtalk_q16);
+        assert(ctx.profile.offset_um == saved.offset_um && !word(0x20));
+        check_offset(&ctx, cases[i].offset_um);
+
+        sensor_reset();
+        sensor.apply_offset = 1;
+        sensor.distance_mm = 900;
+        assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+        check_offset(&ctx, cases[i].offset_um);
+        VL53L0X_Reading reading;
+        assert(VL53L0X_Sample(&ctx, &reading) == 0);
+        assert(reading.raw_mm == cases[i].corrected && reading.filtered_mm == reading.raw_mm);
+    }
+
+    /* Corrections one step outside the accepted range must fail before
+     * writing a clipped offset or publishing a replacement profile. */
+    for (int negative = 0; negative <= 1; ++negative) {
+        sensor_reset();
+        saved = previous;
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+        assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_TCC, 1) == 0);
+        for (unsigned j = 0; j < 40; ++j)
+            shots[j] = negative ? 612 + (j < 10) : 88 + (j < 30);
+        sensor.samples = shots;
+        sensor.sample_count = 40;
+        sensor.invalid_from = 41;
+        assert(VL53L0X_Offset(&ctx, negative ? 100 : 600, &saved) == VL53L0X_CAL_FAILED);
+        assert(!ctx.ready && ctx.api_status == VL53L0X_ERROR_RANGE_ERROR);
+        assert(saved.offset_um == previous.offset_um && saved.xtalk_q16 == previous.xtalk_q16);
+        assert(sensor.regs[0][1] & 0x10);
+        check_offset(&ctx, 0);
+    }
+
+    /* A completed batch can fail the quality gate without a transport
+     * fault. The original TCC setting still needs to be restored. */
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_TCC, 1) == 0);
+    sensor.invalid = 1;
+    assert(VL53L0X_Offset(&ctx, 100, &saved) == VL53L0X_CAL_FAILED);
+    assert(sensor.starts == 50 && (sensor.regs[0][1] & 0x10));
+    assert(!ctx.ready && saved.offset_um == previous.offset_um);
+}
+
 static void test_init_errors(void)
 {
     sensor_reset();
@@ -462,6 +553,59 @@ static void test_filters(void)
     assert(measure(&ctx, &sensor, 500) == 500);
 }
 
+static void invalid_sample(VL53L0X_Context *ctx, int interrupt)
+{
+    VL53L0X_Reading reading = {123, 456};
+    sensor.invalid = !interrupt;
+    sensor.range_error = interrupt;
+    assert(VL53L0X_Sample(ctx, &reading) == VL53L0X_INVALID_RANGE);
+    assert(ctx->ready && ctx->range_status == (interrupt ? -1 : 2));
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    assert(sensor.regs[0][0x13] == 0);
+    sensor.invalid = sensor.range_error = 0;
+}
+
+static void test_filter_recovery(void)
+{
+    static const VL53L0X_FilterConfig filters[] = {
+        { .mode = VL53L0X_FILTER_OFF },
+        { .mode = VL53L0X_FILTER_MEDIAN, .window = 5 },
+        { .mode = VL53L0X_FILTER_MEAN, .window = 5 },
+        { .mode = VL53L0X_FILTER_EMA, .alpha_permille = 250 },
+        { .mode = VL53L0X_FILTER_KALMAN, .process_mm2 = 4, .noise_mm2 = 25 }
+    };
+    VL53L0X_Context a, b;
+    sensor_reset();
+    assert(VL53L0X_Open(&a, BASE, NULL) == 0);
+    assert(VL53L0X_Open(&b, SENSOR_B_BASE, NULL) == 0);
+    assert(VL53L0X_SetFilter(&b, &filters[1]) == 0);
+    for (unsigned j = 0; j < 5; ++j)
+        assert(measure(&b, &sensor_b, 600) == 600);
+    for (unsigned i = 0; i < sizeof filters / sizeof filters[0]; ++i) {
+        assert(VL53L0X_SetFilter(&a, &filters[i]) == 0);
+        for (unsigned j = 0; j < 5; ++j)
+            assert(measure(&a, &sensor, 100) == 100);
+        unsigned count = a.history.count;
+        for (unsigned j = 0; j < 4; ++j)
+            invalid_sample(&a, j & 1);
+        assert(a.history.count == count && a.history.consecutive_invalid == 4);
+        u16 filtered = measure(&a, &sensor, 200);
+        assert(filters[i].mode == VL53L0X_FILTER_OFF ? filtered == 200 : filtered < 200);
+        assert(!a.history.consecutive_invalid);
+
+        /* The two kinds of invalid sample share the same streak. */
+        for (unsigned j = 0; j < 4; ++j)
+            invalid_sample(&a, !(j & 1));
+        assert(a.history.count == count);
+        invalid_sample(&a, i & 1);
+        assert(!a.history.count && !a.history.estimate_q16 && !a.history.variance_q16);
+        assert(measure(&a, &sensor, 900) == 900);
+        assert(a.filter.mode == filters[i].mode);
+        assert(b.history.count == 5 && !b.history.consecutive_invalid);
+    }
+    assert(measure(&b, &sensor_b, 1000) == 600);
+}
+
 static void test_two_buses(void)
 {
     VL53L0X_Context a, b;
@@ -538,6 +682,7 @@ int main(void)
 {
     test_ranging();
     test_factory_calibration();
+    test_offset_precision();
     test_init_errors();
     test_calibration_quality();
     test_reference_and_poll_limits();
@@ -546,6 +691,7 @@ int main(void)
     test_sigma();
     test_recovery();
     test_filters();
+    test_filter_recovery();
     test_two_buses();
     test_each_nack();
     puts("PASS: ST reference, offset and crosstalk calibration, sigma, recovery, filters and dual buses");

@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.1
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.2
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.2 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.2)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,7 +36,16 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-**从 v2.0 升级**　v2.0.1 修复了读操作中途复位后的[总线清除](#sda-被拉低时如何恢复)、传感器异常参数处理和监视器的故障显示。IP 仍为 `2.0`，寄存器和 C 接口不变。请重新生成 IP 输出、比特流和 XSA，用本版 ST 源码重建应用。只重编 ELF 无法更新 PL 里的恢复逻辑。
+### v2.0.2 更新要点
+
+白靶偏移按 250 µm 寄存器步长舍入。某路连续 5 次测距无效后，下一次有效读数会重建该路的滤波历史。监视器导出的 CSV 可保留故障和恢复记录，即使初始化失败、尚未采到距离也能导出。
+
+| 升级起点 | 需要做什么 |
+| --- | --- |
+| `v2.0.1` | 更新传感器库和 ST 核心，清理并重编库与应用。更新整个 [tools/monitor](tools/monitor)。沿用原硬件配置时可继续使用现有比特流和 XSA |
+| `v2.0` | 还需重新生成 IP 输出、比特流和 XSA，更新 Vitis 平台，才能用上[总线清除修复](#sda-被拉低时如何恢复) |
+
+IP 仍为 `2.0`。本次 `VL53L0X_Context` 增加了连续无效计数，请勿混用旧版库与新版头文件。详见[迁移指南](docs/migration.md)和[从校准到 CSV 的回归结果](docs/verification.md#从校准参数到故障记录)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -59,6 +68,7 @@ Windows 安装相同工具并加入 PATH 后，可运行 `py -3 tests/run.py`。
 | [AXI 仿真](tests/hardware/axi_tb.sv) | 写地址与数据先后到达、字节使能、响应反压，越界与非对齐、收发窗口、完成中断与恢复 |
 | [AXI 驱动](tests/firmware/test_driver.c) 与 [ST 平台层](tests/firmware/test_platform.c) | 检查寄存器访问、大端字节序、边界及首个总线错误 |
 | [VL53L0X 集成测试](tests/firmware/test_sensor.c) | 实际运行 ST 核心，用[寄存器模型](tests/firmware/sensor_model.c)验证初始化、50 次采样校准、参数恢复、滤波、双路隔离、异常 NVM 与时序编码、无效样本和逐事务故障注入 |
+| [示例程序回归](tests/firmware/test_ranging_app.c) | 用白靶程序打印的配置重新编译灰靶程序，再用最终参数启动双路测距。生成串口记录，供[浏览器测试](tests/monitor/browser.test.cjs)核对 CSV |
 | [时序图校验](tests/hardware/timing.py) | 解码仿真引脚记录，逐一核对字节、应答和四张 SVG |
 | [AXI 示例](hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v) | 使用同一套 IP 源码做读写回环，注入未知位确认比较器能报错 |
 
@@ -184,7 +194,8 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 [脚本](hardware/boards/pynq-z1/create_project.tcl) 参数依次是动作、SCL 频率（1000–400000 Hz）、总线数（1 或 2）和可选的新输出目录。默认目录为 `build/pynq_z1_<频率>_<总线数>`，已有目录不会被覆盖。
 
 - `project` 创建 `tof.xpr`、BD、顶层和约束。打开工程复核接线后，从[生成比特流](#生成比特流与导出硬件)继续，跳过已完成的建顶层与添加约束步骤。
-- `build` 继续执行实现、生成比特流并检查时序，输出 `io.rpt`、`timing.rpt` 和含比特流的 `tof.xsa`。检查报告后从[创建裸机应用](#创建裸机应用)继续。脚本使用 100 MHz FCLK，两路基地址分别为 `0x43C00000` 和 `0x43C10000`。
+- `build` 继续综合、实现并生成比特流。脚本要求 FCLK0 约束为 100 MHz，检查 PL 触发器时钟覆盖、建立和保持时间路径及负裕量，通过后才导出含比特流的 `tof.xsa`。两路基地址分别为 `0x43C00000` 和 `0x43C10000`。
+- 下载前核对 `io.rpt`、`clocks.rpt`、`coverage.rpt`、`timing.rpt` 和 `drc.rpt`。重点排查无时钟端点、未约束路径及 DRC 违规。触发器数量检查只覆盖 `FD*` 单元。检查通过后从[创建裸机应用](#创建裸机应用)继续。
 - 以下是手工搭建步骤，也可用来核对脚本结果。当前 [Tcl 测试](tests/hardware/vivado_smoke.tcl) 使用模拟命令，Vivado 实际实现与 Vitis 下载仍需本机验证。
 
 ### 创建硬件工程
@@ -264,6 +275,8 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 
 程序按 0、1 的顺序测量，两颗传感器分别保存校准参数、滤波历史和故障信息。某一路初始化失败或通信中断，该路停止，另一路仍可运行。`WYF_PROFILE` 与 `WYF_SECOND_PROFILE` 须分别标定。两路都使用默认地址，不需要用 XSHUT 重设地址。
 
+无效样本不参与滤波。每路独立计数，连续 1–4 次无效保留历史，连续 5 次无效则清空该路历史。下一次有效测量从当前距离开始，避免目标离开再返回时显示旧距离。阈值按采样次数计算，与滤波窗口大小无关。
+
 | 配置宏 | 默认值与选择 |
 | --- | --- |
 | `WYF_SAMPLE_GAP_MS` | 每轮结束后等待 100 ms，填 0 可取消等待。实际周期还包括测量、总线和串口耗时 |
@@ -308,7 +321,14 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 - **没有开发板**　点击“演示数据”查看两路模拟曲线。下图来自该模式，不能用于评价实测精度。
 - **连接开发板**　关闭占用同一端口的串口终端，结束演示，点击“连接串口”，选择板载 USB UART。选择通道可比较原始值与滤波值，旧版 `Distance: 300 mm` 输出也可读取。
 - **通道与故障**　新串口会话自动选择首条采样所在的通道，也可手动切换。某路报告 `failed at` 后，该路隐藏旧距离，保留历史记录。另一路可继续接收数据。重新收到该路的 `ready` 后会提示等待采样，收到新样本后才显示距离。[查看模拟故障界面](docs/figures/monitor-fault.png)。
-- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。清空时如果只收到半行，会丢弃该行余下的内容。暂停显示时仍会采集，每路最多保留最近 5000 条。导出 CSV 含序号、通道、原始距离、滤波距离和状态。清空或开始新会话前先导出。
+- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停显示不影响采集。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。
+- **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
+
+| CSV 记录 | 如何读 |
+| --- | --- |
+| 采样 | `sequence` 按两路接收顺序递增。有效时 `range_status=0`，无效时距离留空，保留状态码 |
+| `failed` / `ready` | 按接收顺序插入，不占采样序号。故障行记录阶段和错误码，就绪行的 `recovered=1` 表示启动时清除过总线 |
+| `resume` | 故障或同一会话内设备重启后的首个样本。画图时从这里另起一段，避免跨故障连线 |
 
 ![本地双路测距监视器，演示数据，蓝色是原始距离，青色是滤波距离](docs/figures/monitor.png)
 
@@ -367,7 +387,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
 
 - [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
-- [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。
+- [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。 示例等待超时时打印 `STATUS` 和 `IRQ_PENDING`，便于区分控制器仍忙和完成中断尚未处理。
 - **从旧版升级**　使用新版封装、约束、驱动重新生成比特流、XSA 和 BSP。保留了原单字节调用方式。`I2C_WYF_CheckVersion` 用于识别旧 IP。请勿混用两版的文件，详见[迁移说明](docs/migration.md)。
 
 ## 初始化与校准

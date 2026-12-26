@@ -8,10 +8,13 @@ const {chromium} = require("playwright");
 
 const root = path.resolve(__dirname, "../..");
 const preview = path.join(root, "build/monitor-preview.png");
+const sampleHeader = "sequence,sensor,raw_mm,filtered_mm,range_status";
+const eventHeader = sampleHeader + ",event,stage,rc,st,recovered";
 
-async function exportCsv(page, filename) {
+async function exportCsv(page, filename, savePath) {
     const [download] = await Promise.all([page.waitForEvent("download"), page.click("#save")]);
     assert.equal(download.suggestedFilename(), filename);
+    if (savePath) await download.saveAs(savePath);
     return fs.readFileSync(await download.path(), "utf8").trim().split(/\r?\n/);
 }
 
@@ -27,6 +30,7 @@ async function testDemo(page) {
     await page.selectOption("#channel", "1");
     await page.waitForFunction(n => Number(document.querySelector("#count").textContent) > n, count);
     const rows = await exportCsv(page, "demo-samples.csv");
+    assert.equal(rows[0], sampleHeader);
     assert(rows.length > 2 * count && rows[2].startsWith("2,1,"));
     await page.click("#demo");
     await page.click("#reset");
@@ -88,7 +92,9 @@ async function testSerial(page) {
     assert.equal(await page.textContent("#count"), "2");
     await receive(page, "sensor=0 invalid RangeStatus=2\n", "#invalid", "1");
     assert.equal(await page.textContent("#raw"), "—");
+    assert.match(await page.textContent("#note"), /RangeStatus=2/);
     await receive(page, "0,111,110\n0,113,112\n", "#raw", "113");
+    assert.doesNotMatch(await page.textContent("#note"), /RangeStatus/);
     assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MLML", "MLML"]);
 
     await testSensorRecovery(page);
@@ -97,9 +103,12 @@ async function testSerial(page) {
     await page.waitForSelector("[data-type=offline]");
     assert(await page.evaluate(() => window.portClosed));
     const rows = await exportCsv(page, "vl53l0x-samples.csv");
-    assert.deepEqual(rows.slice(1), [
-        "1,0,105,104,0", "2,1,200,200,0", "3,0,109,108,0", "4,0,,,2", "5,0,111,110,0",
-        "6,0,113,112,0", "7,1,,,4", "8,1,201,201,0", "9,0,119,118,0", "10,1,211,211,0"
+    assert.deepEqual(rows, [
+        eventHeader,
+        "1,0,105,104,0,,,,,", "2,1,200,200,0,,,,,", "3,0,109,108,0,,,,,", "4,0,,,2,,,,,",
+        "5,0,111,110,0,,,,,", "6,0,113,112,0,,,,,", ",0,,,,failed,measure,-11,-1,",
+        "7,1,,,4,,,,,", "8,1,201,201,0,,,,,", ",0,,,,ready,,,,1", "9,0,119,118,0,resume,,,,",
+        ",1,,,,failed,configuration,,,", "10,1,211,211,0,resume,,,,"
     ]);
 }
 
@@ -142,6 +151,58 @@ async function testReconnect(page) {
     await page.waitForSelector("[data-type=offline]");
     assert(await page.evaluate(() => window.portClosed));
     assert.match(await page.textContent("#note"), /串口已断开/);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"),
+                     [sampleHeader, "1,1,220,220,0", "2,0,99,99,0"]);
+}
+
+async function testTerminalFailure(page) {
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await page.evaluate(() => window.emitChunk(
+        "sensor=0 failed at model ID (rc=-3, ST=-1). Check setup and reset.\n"));
+    await page.waitForSelector("#note[data-state=failed]");
+    assert.equal(await page.textContent("#count"), "0");
+    assert.equal(await page.textContent("#invalid"), "0");
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"),
+                     [eventHeader, ",0,,,,failed,model ID,-3,-1,"]);
+
+    await page.click("#reset");
+    assert(await page.isDisabled("#save"));
+    await page.evaluate(() => window.emitChunk("sensor=0 ready ID=0xEE recovered=1\n"));
+    await page.waitForSelector("#note[data-state=ready]");
+    await page.evaluate(() => window.unplug());
+    await page.waitForSelector("[data-type=offline]");
+    assert.match(await page.textContent("#note"), /串口已断开/);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"),
+                     [eventHeader, ",0,,,,ready,,,,1"]);
+}
+
+async function testFirmwareTrace(page, filename) {
+    const trace = fs.readFileSync(filename, "ascii");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await page.evaluate(text => {
+        for (let i = 0; i < text.length; i += 17)
+            window.emitChunk(text.slice(i, i + 17));
+    }, trace);
+    await page.waitForSelector("#note[data-state=failed]");
+    // Error notices are immediate. Counters update on the next animation frame.
+    await page.waitForFunction(() => document.querySelector("#invalid").textContent === "5");
+    assert.equal(await page.textContent("#count"), "6");
+    await page.selectOption("#channel", "1");
+    await page.waitForFunction(() => document.querySelector("#count").textContent === "13");
+    await page.waitForSelector("#note[data-state=failed]");
+    assert.equal(await page.textContent("#invalid"), "0");
+    const rows = await exportCsv(page, "vl53l0x-samples.csv", path.join(root, "build/ranging-monitor.csv"));
+    const expected = [eventHeader, ",0,,,,ready,,,,1", ",1,,,,ready,,,,0"];
+    for (let i = 1; i <= 11; ++i) {
+        const values = i <= 5 ? "100,100,0" : i <= 10 ? ",,2" : "900,900,0";
+        expected.push(`${2 * i - 1},0,${values},,,,,`, `${2 * i},1,300,300,0,,,,,`);
+    }
+    expected.push(",0,,,,failed,single range,-3,-20,", "23,1,300,300,0,,,,,",
+                  "24,1,300,300,0,,,,,", ",1,,,,failed,single range,-3,-20,");
+    assert.deepEqual(rows, expected);
+    console.log("PASS browser: firmware UART -> 24 samples + 4 sensor events in CSV");
 }
 
 async function main() {
@@ -162,6 +223,8 @@ async function main() {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
         await testSerial(page);
         await testReconnect(page);
+        await testTerminalFailure(page);
+        if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
         console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, reconnect");
     } finally {

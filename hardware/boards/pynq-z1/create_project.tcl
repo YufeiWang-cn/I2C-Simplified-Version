@@ -109,11 +109,46 @@ if {$action eq "build"} {
     if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} {error "Implementation failed"}
     open_run impl_1
     report_io -file [file join $out io.rpt]
-    report_timing_summary -file [file join $out timing.rpt]
-    foreach kind {min max} {
-        if {[llength [get_timing_paths -delay_type $kind -slack_lesser_than 0 -max_paths 1]]} {
-            error "Negative $kind slack: inspect timing.rpt"
+    report_clocks -file [file join $out clocks.rpt]
+    check_timing -verbose -file [file join $out coverage.rpt]
+    report_timing_summary -report_unconstrained -file [file join $out timing.rpt]
+    report_drc -file [file join $out drc.rpt]
+
+    # PG082 defines FCLK0 on PS7 pin FCLKCLK[0]. Inspect the implemented
+    # clock, independent of the generated instance and clock names.
+    set fclk_pin [get_pins -hierarchical -filter {REF_PIN_NAME == "FCLKCLK[0]"}]
+    if {[llength $fclk_pin] != 1} {error "Expected one PS7 FCLK0 pin: inspect clocks.rpt"}
+    set fclk [get_clocks -of_objects $fclk_pin]
+    if {[llength $fclk] != 1} {error "Expected one FCLK0 clock: inspect clocks.rpt"}
+    set period [get_property PERIOD $fclk]
+    if {![string is double -strict $period] || $period != 10.0} {
+        error "Expected 100 MHz FCLK0 (10 ns), got '$period' ns: inspect clocks.rpt"
+    }
+
+    # All PL flip-flops in this board design must use FCLK0. Check only
+    # 7-series FD* cells, excluding PS hard blocks and asynchronous I/O.
+    set total [llength [get_cells -hierarchical -filter {REF_NAME =~ FD*}]]
+    set clocked [llength [filter [all_registers -clock $fclk] {REF_NAME =~ FD*}]]
+    if {!$total || $clocked != $total} {
+        error "FCLK0 clocks $clocked of $total PL flip-flops: inspect coverage.rpt"
+    }
+
+    foreach {kind check_name} {max setup min hold} {
+        set worst [get_timing_paths -delay_type $kind -from $fclk -to $fclk \
+            -no_report_unconstrained -max_paths 1]
+        if {[llength $worst] != 1} {
+            error "No constrained FCLK0 $check_name path: inspect timing.rpt"
         }
+        set slack [get_property SLACK $worst]
+        if {![string is double -strict $slack] || !($slack >= 0.0 && $slack < Inf)} {
+            error "Invalid or negative FCLK0 $check_name slack '$slack': inspect timing.rpt"
+        }
+        # Also reject violations outside the FCLK0-to-FCLK0 path group.
+        if {[llength [get_timing_paths -delay_type $kind -slack_lesser_than 0 \
+                -no_report_unconstrained -max_paths 1]]} {
+            error "Negative $check_name slack: inspect timing.rpt"
+        }
+        puts "FCLK0 $check_name slack: $slack ns"
     }
     write_hw_platform -fixed -include_bit [file join $out tof.xsa]
 }

@@ -70,6 +70,7 @@ uint32_t refArrayQuadrants[4] = {REF_ARRAY_SPAD_10, REF_ARRAY_SPAD_5,
 struct calibration_sums {
 	uint32_t count, range, spads;
 	FixPoint1616_t signal;
+	uint8_t complete;
 };
 
 static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
@@ -100,6 +101,7 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 		sorted[pos].signal = result.SignalRateRtnMegaCps;
 		++count;
 	}
+	sum->complete = 1;
 	if (count < VL53L0X_CAL_MIN_VALID)
 		return VL53L0X_ERROR_RANGE_ERROR;
 
@@ -222,16 +224,31 @@ VL53L0X_Error VL53L0X_perform_xtalk_calibration(VL53L0X_DEV Dev,
 	return Status;
 }
 
+#define OFFSET_STEP_UM 250
+#define OFFSET_MIN_UM (-512000)
+#define OFFSET_MAX_UM 511000
+
+/* One 250 um register step is 2^14 in Q16.16 mm. Compute the signed
+ * difference before dividing so we round only once, ties away from zero. */
+static int32_t offset_from_samples(FixPoint1616_t target_mm,
+		const struct calibration_sums *sum)
+{
+	int64_t error = (int64_t)target_mm * sum->count -
+		((int64_t)sum->range << 16);
+	int64_t step = (int64_t)sum->count << 14;
+
+	error += error < 0 ? -step / 2 : step / 2;
+	return (int32_t)(error / step) * OFFSET_STEP_UM;
+}
+
 VL53L0X_Error VL53L0X_perform_offset_calibration(VL53L0X_DEV Dev,
 			FixPoint1616_t CalDistanceMilliMeter,
 			int32_t *pOffsetMicroMeter)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	struct calibration_sums sum = {0};
-	FixPoint1616_t StoredMeanRange;
-	uint32_t StoredMeanRangeAsInt;
-	uint32_t CalDistanceAsInt_mm;
-	uint8_t SequenceStepEnabled;
+	int32_t offset;
+	uint8_t SequenceStepEnabled = 0;
 
 	if (CalDistanceMilliMeter <= 0)
 		Status = VL53L0X_ERROR_INVALID_PARAMS;
@@ -260,37 +277,23 @@ VL53L0X_Error VL53L0X_perform_offset_calibration(VL53L0X_DEV Dev,
 	if (Status == VL53L0X_ERROR_NONE)
 		Status = collect_calibration(Dev, &sum);
 
-	if (Status == VL53L0X_ERROR_NONE) {
-		/* FixPoint1616_t / uint16_t = FixPoint1616_t */
-		StoredMeanRange = (FixPoint1616_t)(((uint64_t)sum.range << 16)
-			/ sum.count);
-
-		StoredMeanRangeAsInt = (StoredMeanRange + 0x8000) >> 16;
-
-		/* Round Cal Distance to Whole Number.
-		 * Note that the cal distance is in mm, therefore no resolution
-		 * is lost.*/
-		 CalDistanceAsInt_mm = (CalDistanceMilliMeter + 0x8000) >> 16;
-
-		 *pOffsetMicroMeter = ((int32_t)CalDistanceAsInt_mm -
-				 (int32_t)StoredMeanRangeAsInt) * 1000;
-
-		/* Apply the calculated offset */
-		if (Status == VL53L0X_ERROR_NONE) {
-			VL53L0X_SETPARAMETERFIELD(Dev, RangeOffsetMicroMeters,
-					*pOffsetMicroMeter);
-			Status = VL53L0X_SetOffsetCalibrationDataMicroMeter(Dev,
-					*pOffsetMicroMeter);
-		}
-
+	/* Restore TCC after a completed batch, even on a quality rejection.
+	 * Do not issue more commands after an interrupted measurement. */
+	if (sum.complete && SequenceStepEnabled) {
+		VL53L0X_Error restored = VL53L0X_SetSequenceStepEnable(Dev,
+			VL53L0X_SEQUENCESTEP_TCC, 1);
+		if (restored != VL53L0X_ERROR_NONE)
+			return restored;
 	}
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
-	/* Restore the TCC */
-	if (Status == VL53L0X_ERROR_NONE) {
-		if (SequenceStepEnabled != 0)
-			Status = VL53L0X_SetSequenceStepEnable(Dev,
-					VL53L0X_SEQUENCESTEP_TCC, 1);
-	}
+	offset = offset_from_samples(CalDistanceMilliMeter, &sum);
+	if (offset < OFFSET_MIN_UM || offset > OFFSET_MAX_UM)
+		return VL53L0X_ERROR_RANGE_ERROR;
+	Status = VL53L0X_SetOffsetCalibrationDataMicroMeter(Dev, offset);
+	if (Status == VL53L0X_ERROR_NONE)
+		*pOffsetMicroMeter = offset;
 
 	return Status;
 }
@@ -300,34 +303,26 @@ VL53L0X_Error VL53L0X_set_offset_calibration_data_micro_meter(VL53L0X_DEV Dev,
 		int32_t OffsetCalibrationDataMicroMeter)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	int32_t cMaxOffsetMicroMeter = 511000;
-	int32_t cMinOffsetMicroMeter = -512000;
-	int16_t cOffsetRange = 4096;
-	uint32_t encodedOffsetVal;
+	int32_t steps;
+	uint16_t encodedOffsetVal;
 
 	LOG_FUNCTION_START("");
 
-	if (OffsetCalibrationDataMicroMeter > cMaxOffsetMicroMeter)
-		OffsetCalibrationDataMicroMeter = cMaxOffsetMicroMeter;
-	else if (OffsetCalibrationDataMicroMeter < cMinOffsetMicroMeter)
-		OffsetCalibrationDataMicroMeter = cMinOffsetMicroMeter;
+	if (OffsetCalibrationDataMicroMeter > OFFSET_MAX_UM)
+		OffsetCalibrationDataMicroMeter = OFFSET_MAX_UM;
+	else if (OffsetCalibrationDataMicroMeter < OFFSET_MIN_UM)
+		OffsetCalibrationDataMicroMeter = OFFSET_MIN_UM;
 
-	/* The offset register is 10.2 format and units are mm
-	 * therefore conversion is applied by a division of
-	 * 250.
-	 */
-	if (OffsetCalibrationDataMicroMeter >= 0) {
-		encodedOffsetVal =
-			OffsetCalibrationDataMicroMeter/250;
-	} else {
-		encodedOffsetVal =
-			cOffsetRange +
-			OffsetCalibrationDataMicroMeter/250;
-	}
-
+	/* Signed 12-bit register, in quarter millimeters. Keep the cached
+	 * value consistent with the device on both calibration and reload. */
+	steps = OffsetCalibrationDataMicroMeter / OFFSET_STEP_UM;
+	encodedOffsetVal = (uint16_t)steps & 0x0fffU;
 	Status = VL53L0X_WrWord(Dev,
 		VL53L0X_REG_ALGO_PART_TO_PART_RANGE_OFFSET_MM,
 		encodedOffsetVal);
+	if (Status == VL53L0X_ERROR_NONE)
+		VL53L0X_SETPARAMETERFIELD(Dev, RangeOffsetMicroMeters,
+			steps * OFFSET_STEP_UM);
 
 	LOG_FUNCTION_END(Status);
 	return Status;
@@ -354,10 +349,10 @@ VL53L0X_Error VL53L0X_get_offset_calibration_data_micro_meter(VL53L0X_DEV Dev,
 		if (RangeOffsetRegister > cMaxOffset)
 			*pOffsetCalibrationDataMicroMeter =
 				(int16_t)(RangeOffsetRegister - cOffsetRange)
-					* 250;
+					* OFFSET_STEP_UM;
 		else
 			*pOffsetCalibrationDataMicroMeter =
-				(int16_t)RangeOffsetRegister * 250;
+				(int16_t)RangeOffsetRegister * OFFSET_STEP_UM;
 
 	}
 
@@ -394,12 +389,6 @@ VL53L0X_Error VL53L0X_apply_offset_adjustment(VL53L0X_DEV Dev)
 
 		Status = VL53L0X_SetOffsetCalibrationDataMicroMeter(Dev,
 					CorrectedOffsetMicroMeters);
-
-		/* store current, adjusted offset */
-		if (Status == VL53L0X_ERROR_NONE) {
-			VL53L0X_SETPARAMETERFIELD(Dev, RangeOffsetMicroMeters,
-					CorrectedOffsetMicroMeters);
-		}
 	}
 
 	return Status;

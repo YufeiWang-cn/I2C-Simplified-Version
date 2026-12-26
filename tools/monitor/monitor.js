@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const channels = [[], []];
+let recording = createRecording();
 const sensorStates = [null, null];
 const messages = [];
 let sequence = 0;
@@ -14,15 +14,25 @@ let session = null;
 function mode(label, type) {
     $("mode").textContent = label;
     $("mode").dataset.type = type;
+    updateNote();
 }
 
 function updateNote() {
     const id = Number($("channel").value);
     const sensor = sensorStates[id];
+    const rows = recording.channels[id];
+    const last = rows[rows.length - 1];
+    const source = $("mode").dataset.type;
     const note = $("note");
-    note.dataset.state = sensor?.state ?? "";
-    if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
+    note.dataset.state = source === "offline" ? "" : sensor?.state ?? "";
+    if (source === "offline") note.textContent = messages[messages.length - 1];
+    else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (sensor?.state === "ready") note.textContent = `传感器 ${id} 已就绪，等待采样。`;
+    else if (source === "live" && last) {
+        note.textContent = last.raw === null
+            ? `传感器 ${id} 样本无效 · RangeStatus=${last.status}`
+            : `传感器 ${id} 正在采样。`;
+    }
     else if (messages.length) note.textContent = messages[messages.length - 1];
 }
 
@@ -45,8 +55,9 @@ function setSensorState(id, sensor) {
 }
 
 function accept(line) {
-    const sample = parseFrame(line);
+    const sample = recording.add(parseFrame(line));
     if (!sample) return log(line);
+    $("save").disabled = false;
     if (sample.state) {
         setSensorState(sample.id, {state: sample.state, line});
         return log(line);
@@ -56,18 +67,9 @@ function accept(line) {
         $("channel").value = String(sample.id);
         selectFirst = false;
     }
-    if (sensorStates[sample.id]) {
-        sample.breakBefore = true;
-        setSensorState(sample.id, null);
-        log(`传感器 ${sample.id} 正在采样。`);
-    }
-
-    const rows = channels[sample.id];
-    sample.seq = ++sequence;
-    rows.push(sample);
-    if (rows.length > 5000) rows.shift();
+    if (sensorStates[sample.id]) setSensorState(sample.id, null);
+    sequence = sample.seq;
     if (sample.raw === null) log(line);
-    $("save").disabled = false;
     schedule();
 }
 
@@ -83,7 +85,7 @@ function schedule() {
 
 function render() {
     const id = Number($("channel").value);
-    const rows = channels[id];
+    const rows = recording.channels[id];
     const last = sensorStates[id] ? null : rows[rows.length - 1];
     const valid = rows.reduce((n, row) => n + (row.raw !== null), 0);
     $("raw").textContent = last?.raw ?? "—";
@@ -104,7 +106,7 @@ function pause(value) {
 function reset() {
     session?.discardPartial();
     if (!session) sensorStates.forEach((_, id) => setSensorState(id, null));
-    channels.forEach(rows => rows.length = 0);
+    recording = createRecording();
     messages.length = 0;
     sequence = 0;
     $("save").disabled = true;
@@ -113,7 +115,7 @@ function reset() {
 }
 
 function exportSamples() {
-    const rows = channels.flat().sort((a, b) => a.seq - b.seq);
+    const rows = recording.rows();
     const source = $("mode").dataset.type === "demo" ? "demo" : "vl53l0x";
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([toCsv(rows)], {type: "text/csv;charset=utf-8"}));
@@ -166,7 +168,7 @@ async function toggleSerial() {
         const stopped = await readSerial(navigator.serial, accept, serialReady);
         log(stopped ? "采集已停止，数据可导出。" : "串口已断开，可重新连接。");
     } catch (error) {
-        if (error.name !== "NotFoundError") log("串口错误 · " + error.message);
+        if (session || error.name !== "NotFoundError") log("串口错误 · " + error.message);
     } finally {
         if (session) mode("未连接", "offline");
         session = null;

@@ -160,6 +160,15 @@ int VL53L0X_Refresh(VL53L0X_Context *ctx)
     return reference(ctx);
 }
 
+static int invalid_range(VL53L0X_Context *ctx)
+{
+    /* A short gap should not discard a good estimate. After a longer
+     * dropout, the next reading may belong to a different target. */
+    if (++ctx->history.consecutive_invalid >= VL53L0X_FILTER_RESET_AFTER_INVALID)
+        wyf_vl53l0x_filter_reset(ctx);
+    return VL53L0X_INVALID_RANGE;
+}
+
 int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out)
 {
     VL53L0X_RangingMeasurementData_t result = {0};
@@ -175,12 +184,13 @@ int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out)
         CALL("clear range error", VL53L0X_ClearInterruptMask(&ctx->dev, 0));
         ctx->step = "range interrupt";
         ctx->api_status = status;
-        return VL53L0X_INVALID_RANGE;
+        return invalid_range(ctx);
     }
     CALL("single range", status);
     ctx->range_status = result.RangeStatus;
     if (ctx->range_status != 0)
-        return VL53L0X_INVALID_RANGE;
+        return invalid_range(ctx);
+    ctx->history.consecutive_invalid = 0;
     out->raw_mm = result.RangeMilliMeter;
     out->filtered_mm = wyf_vl53l0x_filter_update(ctx, result.RangeMilliMeter);
     return I2C_WYF_OK;

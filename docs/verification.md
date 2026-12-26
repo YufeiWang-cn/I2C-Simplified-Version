@@ -1,4 +1,4 @@
-# I²C v2.0.1 验证报告
+# I²C 本地验证报告 · v2.0.2
 
 [项目首页](../README.md) · [英文指南](../README.en.md) · [自动检查记录](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
 
@@ -6,7 +6,7 @@
 
 ## 复现
 
-在仓库根目录执行。GitHub Actions 使用 [test.yml](../.github/workflows/test.yml) 在 Ubuntu 上运行同一套基础检查。具体结果以对应提交的运行记录为准。
+在仓库根目录执行。[工作流](../.github/workflows/test.yml)定义了 Ubuntu 上的检查步骤。本报告记录 v2.0.2 在 Windows 主机上的验证结果，在线检查请以对应提交的运行记录为准。
 
 ```bash
 python3 tests/run.py --vcd
@@ -34,6 +34,8 @@ python3 tests/docs.py
 | 异常寄存器 | 模拟器成功应答但返回异常参考 SPAD 数、VCSEL 周期或超时编码，初始化返回错误，不进入正常测距 | 通过 |
 | 参考 SPAD 位图 | 不使用缓存时只统计有效的 44 位。仅末字节为 `0x0F` 应返回 4 个孔径型 SPAD | 通过 |
 | 校准质量 | 50 次采样中，40 个有效且落入中位数 ±20 mm 的样本可通过。只有 39 个，或有效但剔除离群点后仅余 39 个，均拒绝保存 | 通过 |
+| 偏移量 | 检查 ±500 µm、±125 µm 半步舍入、量程边界、越界拒绝、TCC 恢复、寄存器读回以及参数冷启动重载 | 通过 |
+| 目标丢失 | 中值、均值、EMA、Kalman 等模式下，短暂无效保留历史，连续 5 次无效后新读数不受旧目标影响，另一通道独立运行 | 通过 |
 | 逐事务注入 | 从初始化、参考刷新、偏移、串扰到测距，先跑成功路径，再分别在第 1 至 1969 笔事务注入一次 NACK。各次都在对应位置退出，未继续访问总线或误触发恢复 | 通过 |
 
 C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核心、平台适配和应用库，控制器驱动另用模拟 MMIO 检查。1,969 是本次成功路径的事务数，由测试动态统计。模型不模拟光子、环境噪声或目标反射率。ST 源码的改动和项目自定阈值见[第三方说明](../third_party/vl53l0x/README.md)。
@@ -68,23 +70,41 @@ C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核
 
 [驱动测试](../tests/firmware/test_driver.c) 覆盖 1–16 字节打包、版本、超时、异步收发及示例中断处理逻辑。[平台测试](../tests/firmware/test_platform.c) 对照大端转换与首个错误。双路测试检查独立状态、滤波历史和故障隔离。应用按默认、双路、偏移、串扰和已保存参数五种配置做编译检查。另有五个反例要求编译器明确拒绝，包括模式拼错、模式越界、白靶距离为零、串扰缺少偏移参数以及灰靶距离未设置。项目 C 代码使用严格 C99，ST 宏使用 GNU99。
 
+中断测试把完成事件放在 START 与解除屏蔽之间，检查其保留与确认。另模拟完成后未收到中断和控制器持续忙，验证两种超时均不回填旧距离、不重发命令。详见[中断排查](../software/apps/irq/README.md)。
+
+### 从校准参数到故障记录
+
+[应用测试](../tests/firmware/test_ranging_app.c)链接[测距入口](../software/apps/ranging/main.c)和寄存器模型。每种模式都启动新进程，前一轮串口打印的参数经核对后写入 `build/saved_profile.h`，再编译下一种模式。模型用整数毫米模拟偏移后的读数，半毫米向上取整，串扰补偿只检查参数写入和恢复。
+
+1. **白靶**　100 mm 靶距，99 和 100 mm 各 25 次，预期得到 +500 µm。
+2. **灰靶**　重载偏移后模拟 600 mm 靶距和 560 mm 读数，预期保留偏移并得到 `xtalk_q16=1093`。
+3. **双路冷启动**　0 路首次探测超时，成功清除一次总线并重载参数。1 路独立初始化。0 路从 100 mm 经 5 个无效样本恢复到 900 mm，原始和滤波读数均为 900 mm。
+4. **故障与导出**　0 路遇到 NACK 后停止，1 路再输出两次 300 mm，随后也注入 NACK。将 `build/ranging-uart.log` 每 17 个字符分块送入浏览器模拟串口，逐行比较下载的 `build/ranging-monitor.csv`。预期共 24 个样本，其中 5 个无效，另有 2 条就绪、2 条故障记录。
+
+安装 Playwright 和 Chromium 后，在同一工作区依次运行以下命令。使用系统 Chrome 时可设置 `CHROME_BIN` 指向其可执行文件。
+
+```bash
+python3 tests/run.py --suite firmware --sanitize
+node tests/monitor/browser.test.cjs build/ranging-uart.log
+```
+
 ### 逻辑综合
 
 [综合脚本](../tests/hardware/synth.ys) 对 `i2c_wyf_v2_0` 执行 `synth_xilinx -family xc7 -flatten`。本次 Yosys 的 `check -assert` 报告 0 个问题，`select -assert-count 2 t:IOBUF` 通过。工具提示对三态逻辑支持有限，需在 Vivado 实现后再核对两个双向引脚。该检查不包含 PS、互连、布局布线和板级时序。
 
 ## 阶段三 · 工程与监视器
 
-- [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。非法参数、已有目录、综合失败、实现失败和负时序裕量应阻止导出。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
+- [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。覆盖 4 个非法输入及 18 个构建异常，包括时钟缺失或周期错误、触发器覆盖不全、缺少受约束的建立或保持路径、无效或负裕量，均须阻止导出 XSA。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
 - [示例脚本](../tests/hardware/examples_smoke.tcl) 检查独立仿真和 JTAG 的 AXI 操作，验证读回值不受十六进制大小写影响、失败能上报、无关事务得到保留。另用 Icarus 运行 [AXI 示例](../hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v)，正常读回必须成功，注入 `X` 则必须失败并报告读回不匹配。
-- [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段。
-- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。若已安装 Playwright 和 Chromium，运行 `node tests/monitor/browser.test.cjs` 可复现。可用环境变量 `CHROME_BIN` 指定 Chrome 可执行文件。预览保存在 `build/monitor-preview.png`。GitHub Actions 也运行此项检查。
+- [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段、故障阶段、采样序号与事件保留上限。
+- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。同时覆盖初始化失败且无样本时的故障导出。省略命令末尾的日志路径可单独测试监视器。预览保存在 `build/monitor-preview.png`。
 - [文档检查](../tests/docs.py) 逐级核对路径大小写、锚点、历史提交、命令入口、监视器页面的脚本和样式表，检查 SVG、图集、XDC、串口格式与 Vitis 导入清单，并编译 README 的 C 示例。此检查不需要访问外部网站。
 
 ## 实板验收清单
 
 以下项目尚未打勾。建议记录板卡和传感器版本、上拉阻值、供电、工具版本与提交号，保留原始 CSV、ILA 和报告。
 
-- [ ] 运行单路 `project` 和双路 `build`，通过 BD 验证、DRC 和时序检查，核对 IOBUF、IOSTANDARD、XSA 和生成的 `xparameters.h`。
+- [ ] 运行单路 `project` 和双路 `build`，通过 BD 验证、DRC 和时序检查，核对 IOBUF、IOSTANDARD、XSA 和生成的 `xparameters.h`。 逐项检查 `io.rpt`、`clocks.rpt`、`coverage.rpt`、`timing.rpt` 和 `drc.rpt`，核实未约束端点与时钟覆盖。
 - [ ] 用 100 kHz 先读回 `VERSION=0x00020000` 和型号 `0xEE`，示波器检查 SDA/SCL 电平与上升时间，再测 400 kHz。
 - [ ] 在 Vitis 下载单路、双路和[中断示例](../software/apps/irq/README.md)，确认中断能触发和撤销，并用独立串口终端核对监视器数据。
 - [ ] 固定靶材、照度和距离，分别记录有效率、原始值偏差、滤波延迟和重复性。分模块执行[标靶校准](calibration.md)，比较冷启动、参数恢复和最终盖板下的结果。

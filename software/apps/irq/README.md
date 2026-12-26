@@ -28,6 +28,13 @@ int rc = transfer_irq(bus, 0x29, 0xc0, NULL, id, sizeof id, 100U);
 
 向确认支持连续写的目标发送多字节时，传入发送缓冲区并将接收指针设为 `NULL`，例如 `transfer_irq(bus, addr7, reg, tx, NULL, sizeof tx, 100U)`。一次只允许一笔未完成命令。前台示例按 1 ms 间隔等待软件标志，实际等待时间还包括中断和处理开销。
 
-若返回 `I2C_WYF_POLL_TIMEOUT`，先检查 `STATUS` 与 `IRQ_PENDING`。已完成且仍挂起时，重点核对 GIC 中断号、触发类型和 PL 连线。仍忙时不要直接重发。等待超时会屏蔽中断，硬件可能仍在执行原命令。
+等待超时（`I2C_WYF_POLL_TIMEOUT`）会屏蔽中断，示例依次读取并打印 `STATUS` 和 `IRQ_PENDING`，保留挂起事件，不重发命令。
 
-[主机自检](../../../tests/firmware/test_driver.c) 覆盖同一回调与收发函数的提前完成、拒答和中断丢失。GIC 分发与板级接线需在实物上验收。
+| 串口示例 | 排查方向 |
+| --- | --- |
+| `rc=-5 STATUS=0x2 IRQ_PENDING=1` | 控制器已完成，仍有挂起事件。核对 GIC 中断号、触发类型和 PL 连线，检查响应是否过晚 |
+| `rc=-5 STATUS=0x1 IRQ_PENDING=0` | 读取状态时控制器仍忙。检查 SCL、SDA 与等待时间，确认硬件空闲后再操作 |
+
+两次寄存器读取之间也可能发生完成事件。遇到状态变化时重新读取确认，并检查 `STATUS` 中的 NACK、硬件超时和线路错误位。
+
+[主机自检](../../../tests/firmware/test_driver.c) 覆盖同一回调与收发函数的屏蔽期间提前完成、拒答、延迟中断、持续忙和旧事件清除。GIC 分发与板级接线需在实物上验收。

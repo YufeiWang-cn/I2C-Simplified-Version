@@ -34,6 +34,7 @@ typedef enum {
 } VL53L0X_FilterMode;
 
 #define VL53L0X_MAX_WINDOW 15U
+#define VL53L0X_FILTER_RESET_AFTER_INVALID 5U
 
 typedef struct {
     VL53L0X_FilterMode mode;
@@ -59,14 +60,14 @@ typedef struct {
     VL53L0X_FilterConfig filter;
     struct {
         uint16_t window[VL53L0X_MAX_WINDOW];
-        uint8_t count, next;
+        uint8_t count, next, consecutive_invalid;
         uint32_t estimate_q16, variance_q16;
     } history;
 } VL53L0X_Context;
 
 /* A NULL profile runs fresh SPAD management. Filter is initially OFF.
- * SetFilter resets the history. Sample only updates history and *out
- * for a complete measurement with a valid ST range status. */
+ * SetFilter resets the history. Sample only publishes valid measurements.
+ * Five consecutive invalid ranges clear this sensor's filter history. */
 int VL53L0X_Open(VL53L0X_Context *ctx, UINTPTR base, const VL53L0X_Profile *saved);
 int VL53L0X_SetFilter(VL53L0X_Context *ctx, const VL53L0X_FilterConfig *config);
 int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out);

@@ -1,4 +1,36 @@
 "use strict";
+
+// Firmware stage names only. Never copy a free-form UART diagnostic into CSV.
+const stages = new Set([
+    "configuration", "configuration (duplicate AXI base)", "filter configuration",
+    "reset", "profile", "IP version", "bus recovery", "model ID", "DataInit", "StaticInit",
+    "restore SPAD", "SPAD management", "VHV/phase", "single mode", "millimeters",
+    "sigma check", "signal check", "sigma limit", "signal limit", "33 ms budget",
+    "clear interrupt", "disable xtalk", "restore offset", "restore xtalk", "enable xtalk",
+    "clear range error", "range interrupt", "single range", "measure", "xtalk target", "offset target"
+]);
+
+function sensorEvent(line) {
+    const ready = /^sensor=([01]) ready(?: ID=0xEE(?: recovered=([01]))?)?$/.exec(line);
+    if (ready) {
+        const event = {id: +ready[1], state: "ready"};
+        if (ready[2] !== undefined) event.recovered = +ready[2];
+        return event;
+    }
+
+    const failure = /^sensor=([01]) failed at (.+)$/.exec(line);
+    if (!failure) return null;
+    const event = {id: +failure[1], state: "failed"};
+    const codes = /^(.+?) \(rc=(-?\d{1,10}), ST=(-?\d{1,10})\)(?:\. Check setup and reset\.)?$/.exec(failure[2]);
+    const stage = codes ? codes[1] : failure[2];
+    if (stages.has(stage)) event.stage = stage;
+    if (codes) {
+        event.rc = +codes[2];
+        event.st = +codes[3];
+    }
+    return event;
+}
+
 // The firmware reports samples and sensor state changes on separate lines.
 function parseFrame(line) {
     let m = /^([01]),(\d{1,5}),(\d{1,5})$/.exec(line);
@@ -9,9 +41,7 @@ function parseFrame(line) {
         return {id: 0, raw: +m[1], filtered: +m[1], status: 0};
     m = /^(?:sensor=([01]) invalid |Invalid range, )RangeStatus=(-?\d{1,3})$/.exec(line);
     if (m) return {id: +(m[1] || 0), raw: null, filtered: null, status: +m[2]};
-    m = /^sensor=([01]) (failed|ready)\b/.exec(line);
-    if (m) return {id: +m[1], state: m[2]};
-    return null;
+    return sensorEvent(line);
 }
 
 function lineStream(accept) {
@@ -35,8 +65,54 @@ function lineStream(accept) {
     return feed;
 }
 
-function toCsv(rows) {
-    const lines = rows.map(r => [r.seq, r.id, r.raw, r.filtered, r.status].join(","));
-    return ["sequence,sensor,raw_mm,filtered_mm,range_status", ...lines].join("\r\n") + "\r\n";
+function createRecording() {
+    const limit = 5000;
+    const channels = [[], []];
+    const events = [[], []];
+    const interrupted = [false, false];
+    let order = 0, sequence = 0;
+
+    function add(frame) {
+        if (!frame) return null;
+        const row = {...frame, order: ++order};
+        const {id, state} = row;
+        const samples = channels[id];
+        const history = events[id];
+        if (state) {
+            // Keep a terminal failure even if this sensor never sends a sample.
+            if (state === "failed" || samples.length) interrupted[id] = true;
+            history.push(row);
+            if (history.length > limit) history.shift();
+        } else {
+            row.seq = ++sequence;
+            row.breakBefore = interrupted[id];
+            interrupted[id] = false;
+            samples.push(row);
+            if (samples.length > limit) {
+                const removed = samples.shift();
+                // Keep events between the dropped sample and the first retained one.
+                while (history.length && history[0].order < removed.order) history.shift();
+            }
+        }
+        return row;
+    }
+
+    function rows() {
+        return [...channels, ...events].flat().sort((a, b) => a.order - b.order);
+    }
+    return {add, channels, rows};
 }
-if (typeof module !== "undefined") module.exports = {lineStream, parseFrame, toCsv};
+
+function toCsv(rows) {
+    const extended = rows.some(r => r.state || r.breakBefore);
+    const header = "sequence,sensor,raw_mm,filtered_mm,range_status" +
+        (extended ? ",event,stage,rc,st,recovered" : "");
+    const lines = rows.map(r => {
+        const fields = [r.seq, r.id, r.raw, r.filtered, r.status];
+        if (extended) fields.push(r.state || (r.breakBefore ? "resume" : ""),
+                                  r.stage, r.rc, r.st, r.recovered);
+        return fields.join(",");
+    });
+    return [header, ...lines].join("\r\n") + "\r\n";
+}
+if (typeof module !== "undefined") module.exports = {lineStream, parseFrame, createRecording, toCsv};

@@ -1,6 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict");
-const {lineStream, parseFrame, toCsv} = require("../../tools/monitor/protocol.js");
+const {createRecording, lineStream, parseFrame, toCsv} = require("../../tools/monitor/protocol.js");
 const rows = [];
 const feed = lineStream(line => rows.push(parseFrame(line)));
 feed("0,298,");
@@ -16,8 +16,8 @@ assert.equal(parseFrame("Invalid range, RangeStatus=-1").status,-1);
 assert.equal(toCsv([{...rows[2],seq:10}]),"sequence,sensor,raw_mm,filtered_mm,range_status\r\n10,1,,,2\r\n");
 
 assert.deepEqual(parseFrame("sensor=0 failed at measure (rc=-11, ST=-1). Check setup and reset."),
-                 {id: 0, state: "failed"});
-assert.deepEqual(parseFrame("sensor=1 ready ID=0xEE recovered=0"), {id: 1, state: "ready"});
+                 {id: 0, state: "failed", stage: "measure", rc: -11, st: -1});
+assert.deepEqual(parseFrame("sensor=1 ready ID=0xEE recovered=0"), {id: 1, state: "ready", recovered: 0});
 assert.equal(parseFrame("sensor=0 readying"), null);
 assert.equal(parseFrame("sensor=2 failed at test"), null);
 
@@ -32,4 +32,63 @@ stream("1,1,1\r\n0,2,2\r\n");
 stream.discardPartial();
 stream("1,3,3\n");
 assert.deepEqual(lines, ["0,2,2", "1,3,3"]);
-console.log("PASS: serial framing, partial reset, sensor states, invalid samples, legacy output and CSV");
+
+function testEvents() {
+    const recording = createRecording();
+    const add = line => recording.add(parseFrame(line));
+    add("sensor=0 ready ID=0xEE recovered=0");
+    add("0,100,100");
+    add("sensor=0 failed at single range (rc=-11, ST=-7). Check setup and reset.");
+    add("sensor=1 failed at configuration (duplicate AXI base)");
+    add("sensor=0 ready ID=0xEE recovered=1");
+    add("sensor=0 invalid RangeStatus=2");
+    add("0,105,104");
+    add("sensor=0 failed at VHV/phase (rc=-13, ST=0). Check setup and reset.");
+    assert.deepEqual(toCsv(recording.rows()).split("\r\n"), [
+        "sequence,sensor,raw_mm,filtered_mm,range_status,event,stage,rc,st,recovered",
+        ",0,,,,ready,,,,0",
+        "1,0,100,100,0,,,,,",
+        ",0,,,,failed,single range,-11,-7,",
+        ",1,,,,failed,configuration (duplicate AXI base),,,",
+        ",0,,,,ready,,,,1",
+        "2,0,,,2,resume,,,,",
+        "3,0,105,104,0,,,,,",
+        ",0,,,,failed,VHV/phase,-13,0,",
+        ""
+    ]);
+
+    // Unknown UART text, punctuation and spreadsheet formulas stay out of the CSV.
+    add("=SUM(1,2)");
+    add("sensor=1 failed at =SUM(1,2) (rc=-6, ST=0). Check setup and reset.");
+    add("sensor=0 ready ID=0xEE recovered=@foo");
+    add("sensor=0 failed at +bad,1,2");
+    assert.deepEqual(toCsv(recording.rows()).trim().split("\r\n").slice(-2), [
+        ",1,,,,failed,,-6,0,", ",0,,,,failed,,,,"
+    ]);
+}
+
+function testRetention() {
+    const recording = createRecording();
+    const add = line => recording.add(parseFrame(line));
+    add("sensor=1 failed at filter configuration");
+    add("0,1,1");
+    add("sensor=0 failed at model ID (rc=-3, ST=0)");
+    for (let i = 0; i < 5000; ++i) add("0,2,2");
+    assert.deepEqual(recording.channels.map(rows => rows.length), [5000, 0]);
+    assert.deepEqual(recording.rows().slice(0, 3).map(row => row.stage || row.seq),
+                     ["filter configuration", "model ID", 2]);
+    assert.equal(recording.channels[0][0].breakBefore, true);
+    add("0,3,3");
+    assert.deepEqual(recording.rows().slice(0, 2).map(row => row.stage || row.seq),
+                     ["filter configuration", 3]);
+    assert.equal(recording.channels[0][0].breakBefore, false);
+    assert.equal(recording.rows().length, 5001);
+
+    // A disconnected sensor's event stream must not grow without a bound.
+    for (let i = 0; i < 5000; ++i) add("sensor=1 failed at configuration");
+    assert.equal(recording.rows().length, 10000);
+}
+
+testEvents();
+testRetention();
+console.log("PASS: serial framing, partial reset, event CSV, recovery, retention and legacy samples");

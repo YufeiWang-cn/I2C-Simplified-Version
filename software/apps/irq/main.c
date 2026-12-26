@@ -59,6 +59,14 @@ int main(void)
     usleep(5000U);
     int rc = transfer_irq(&bus, 0x29, 0xc0, NULL, id, sizeof id, 100U);
     XScuGic_Disable(&gic, I2C_WYF_IRQ_ID);
+    if (rc == I2C_WYF_POLL_TIMEOUT) {
+        /* Read both before printing. Leave any late completion pending. */
+        u32 status = I2C_WYF_mReadReg(bus.base, I2C_WYF_STATUS);
+        int pending = I2C_WYF_IrqPending(bus.base);
+        xil_printf("I2C IRQ timeout, rc=%d STATUS=0x%x IRQ_PENDING=%d\r\n",
+                   rc, (unsigned)status, pending);
+        return XST_FAILURE;
+    }
     if (rc != I2C_WYF_OK) {
         xil_printf("I2C interrupt transfer failed, rc=%d\r\n", rc);
         return XST_FAILURE;

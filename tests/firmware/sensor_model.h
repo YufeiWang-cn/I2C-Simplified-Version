@@ -19,6 +19,7 @@ typedef struct {
     uint32_t version;
     int pending, spad_exact, probe_error, recover_error;
     int no_reference;
+    int apply_offset; /* Opt in to the simplified offset model for ranging. */
     uint8_t nvm_spads, corrupt_reg, corrupt_value;
     uint8_t page, regs[8][256];
 } SensorModel;

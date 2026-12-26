@@ -1,5 +1,13 @@
 # 工程迁移
 
+## 从 v2.0.1 升级到 v2.0.2
+
+1. **Vitis**　更新[传感器库](../software/lib/vl53l0x)和 [ST 核心](../third_party/vl53l0x)，保留本机的基地址和逐颗校准参数。`VL53L0X_Context` 增加了连续无效计数，清理并重编库和应用。原有 `WYF_PROFILE` 格式不变。若要重新计算偏移，请按[白靶校准步骤](calibration.md#2-白靶偏移校准)操作，装有盖板时再校准串扰。
+2. **串口监视器**　先导出已有记录，再替换整个 [tools/monitor](../tools/monitor) 并刷新页面。纯采样 CSV 仍为五列。含设备事件时追加 `event,stage,rc,st,recovered`。导入程序应按表头读取，统计采样时跳过序号为空的事件行。[查看字段说明](../README.md#实时曲线与导出)
+3. **Vivado**　RTL、IP 封装和寄存器映射未变。硬件配置相同时可以沿用 v2.0.1 的比特流和 XSA。使用新版脚本重新构建时，请核对时钟、覆盖率、时序和 DRC 报告，详见[验证报告](verification.md#实板验收清单)。
+
+从 v2.0 直接升级时，请先完成下方的硬件更新，再按照上述步骤重编应用。
+
 ## 从 v2.0 升级到 v2.0.1
 
 先看仓库根目录。若已有 `hardware/` 和 `software/`，你使用的是[重构版 v2.0](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/482a9c60a59f405a7d1bf1cb0b9f216054ca83fc) 的布局，直接更新以下三项即可。

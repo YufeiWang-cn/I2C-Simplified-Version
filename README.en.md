@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.1
+# FPGA I²C Master · VL53L0X ranging v2.0.2
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.2)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,7 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**Upgrading to v2.0.1** fixes bus recovery after a mid-read reset, handles malformed sensor parameters and prevents stale readings in the monitor. The IP version stays at `2.0`. Regenerate the IP outputs, bitstream and XSA, update the platform and rebuild the application with the patched ST sources. The register map and public C interfaces are unchanged.
+**What changed in v2.0.2**  Offset calibration rounds to 250 µm register steps. After five consecutive invalid readings, the next valid sample starts a new filter history for that channel. CSV exports retain sensor faults even when startup fails before the first sample. The Vivado build script checks clock coverage and constrained setup and hold paths before exporting the XSA.
+
+**Upgrading from v2.0.1**  Update the ST sources and rebuild the sensor library and application together. The `VL53L0X_Context` layout has changed. Replace the entire [monitor directory](tools/monitor). Existing bitstreams and XSAs can be reused with the same hardware configuration. If upgrading from v2.0, regenerate the IP outputs, bitstream and XSA and update the Vitis platform to include the bus recovery fix. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -88,7 +90,7 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 The [script](hardware/boards/pynq-z1/create_project.tcl) takes an action, target SCL frequency in Hz, bus count and optional fresh output directory. The default is `build/pynq_z1_<hz>_<buses>`. The script refuses to overwrite an existing directory. Start with one bus at 100 kHz. Verify pull-ups and rise times before switching to Fast-mode.
 
 - `project` creates `tof.xpr`, the block design, wrapper and constraints. Run synthesis and implementation, check I/O, DRC and timing, generate the bitstream, then use **File → Export Hardware → Include bitstream**.
-- `build` also runs synthesis and implementation, writes `io.rpt` and `timing.rpt`, checks for negative slack and exports `tof.xsa` with the bitstream. Review the reports before programming.
+- `build` also runs synthesis and implementation. Before exporting `tof.xsa` with the bitstream, it checks the 100 MHz FCLK0 constraint, clock coverage of PL flip-flops (`FD*`), the presence of constrained setup and hold paths, and negative slack. Review `io.rpt`, `clocks.rpt`, `coverage.rpt`, `timing.rpt` and `drc.rpt` for pin assignments, uncovered endpoints and violations before programming.
 
 ![GP0, interconnect, AXI slave, clock, reset and interrupt](docs/figures/vivado.svg)
 
@@ -121,19 +123,21 @@ Use a fresh sensor reset for each program restart. After changing hardware, expo
 python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 ```
 
-Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing the display keeps capture running. **导出 CSV** saves up to 5,000 records per channel in acquisition order. Export before starting a new session.
+Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing the display keeps capture running. **导出 CSV** saves up to 5,000 samples per channel in acquisition order. Export before starting a new session.
+
+Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart.
 
 A new serial session selects the first channel that sends a sample. Clearing the log discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
 
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
-Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid measurements create gaps and leave the filter history unchanged.
+Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid readings leave gaps. Five consecutive invalid readings clear only that sensor’s filter history. The next valid reading starts a fresh estimate.
 
 The application checks the IP version and model ID, runs DataInit and StaticInit, manages or restores reference SPADs, then performs VHV and phase calibration. Only the initial ID probe can trigger a single recovery attempt on hardware timeout or line error. A failed sensor is taken out of the loop while the other can keep running.
 
 Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). A misspelled `WYF_MODE` now fails at compile time.
 
-For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. The project requires at least 40 of 50 shots to be valid and within ±20 mm of the valid median. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
+For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Offsets are rounded to the nearest 250 µm register step, with ties away from zero. Optical accuracy must be measured separately. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. The project requires at least 40 of 50 shots to be valid and within ±20 mm of the valid median. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
 
 ## Register reference
 

@@ -55,6 +55,46 @@ def hardware_tests(args):
     print("PASS: AXI example rejects unknown readback bits")
 
 
+def ranging_tests(cc, objects):
+    """Rebuild the real app with the profile printed by its calibration mode."""
+    def run_app(name, *options):
+        obj = BUILD / (name + ".o")
+        exe = BUILD / (name + (".exe" if os.name == "nt" else ""))
+        check(*cc, *options, "-Dmain=ranging_main", "-Dusleep=app_delay",
+              "-c", RANGING / "main.c", "-o", obj)
+        check(*cc, *options, f"-I{RANGING}", FW_TESTS / "test_ranging_app.c",
+              obj, *objects, "-o", exe)
+        # Windows text-mode stdout may expand the firmware's CRLF to CRCRLF.
+        return subprocess.check_output([exe], timeout=15).replace(b"\r\r\n", b"\r\n")
+
+    header = BUILD / "saved_profile.h"
+
+    def save_profile(output, expected):
+        lines = output.splitlines()
+        if not lines or lines[-1] != expected:
+            raise RuntimeError(f"Unexpected calibration: {output!r}")
+        header.write_bytes(lines[-1] + b"\n")
+
+    save_profile(run_app("app_offset", "-DWYF_MODE=WYF_OFFSET"),
+                 b"#define WYF_PROFILE { 7, 0, 500, 0 }")
+    save_profile(run_app("app_xtalk", "-include", header, "-DWYF_MODE=WYF_XTALK",
+                         "-DWYF_XTALK_MM=600"), b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
+    trace = run_app("app_range", "-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U")
+    lines = trace.decode("ascii").splitlines()
+    expected = ["sensor=0 ready ID=0xEE recovered=1", "sensor=1 ready ID=0xEE recovered=0",
+                "sensor,raw_mm,filtered_mm"]
+    lane_one = "1,300,300"
+    expected += ["0,100,100", lane_one] * 5
+    expected += ["sensor=0 invalid RangeStatus=2", lane_one] * 5
+    failure = " failed at single range (rc=-3, ST=-20). Check setup and reset."
+    expected += ["0,900,900", lane_one, "sensor=0" + failure, lane_one, lane_one,
+                 "sensor=1" + failure]
+    if lines != expected:
+        raise RuntimeError(f"Unexpected dual-sensor UART output: {lines!r}")
+    (BUILD / "ranging-uart.log").write_bytes(trace)
+    print("PASS: offset -> crosstalk -> cold boot -> dual ranging -> UART fault trace")
+
+
 def firmware_tests(sanitize):
     # Also instrument ST objects, where raw sensor registers enter the arithmetic.
     flags = (["-fsanitize=integer-divide-by-zero,shift-exponent",
@@ -93,7 +133,12 @@ def firmware_tests(sanitize):
         obj = BUILD / (src.stem + ".o")
         check(*compiler(), *flags, "-std=gnu99", "-Wno-unused-parameter", "-c", src, "-o", obj)
         objects.append(obj)
-    run_test("test_sensor", FW_TESTS / "sensor_model.c", *sorted(SENSOR.glob("*.c")), *objects)
+    for src in [FW_TESTS / "sensor_model.c", *sorted(SENSOR.glob("*.c"))]:
+        obj = BUILD / (src.stem + ".o")
+        check(*cc, "-c", src, "-o", obj)
+        objects.append(obj)
+    run_test("test_sensor", *objects)
+    ranging_tests(cc, objects)
 
 
 def main():

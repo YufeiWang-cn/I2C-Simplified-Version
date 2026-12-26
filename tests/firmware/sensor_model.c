@@ -74,6 +74,19 @@ static void read_nvm(SensorModel *s)
     page[0x83] = !s->stuck_nvm;
 }
 
+/* This optional model applies the signed register offset once. Rounding
+ * to the nearest mm (ties up) is a test convention, not an optical model. */
+static uint16_t apply_offset(uint16_t mm, const uint8_t *regs)
+{
+    int32_t steps = ((regs[0x28] & 0x0f) << 8) | regs[0x29];
+    if (steps >= 2048)
+        steps -= 4096;
+    int32_t corrected = ((int32_t)mm * 4 + steps + 2) / 4;
+    if (corrected < 0)
+        return 0;
+    return corrected > UINT16_MAX ? UINT16_MAX : (uint16_t)corrected;
+}
+
 static void start_measurement(SensorModel *s)
 {
     uint8_t *r = s->regs[0];
@@ -108,6 +121,8 @@ static void start_measurement(SensorModel *s)
     default:
         if (s->starts < s->sample_count)
             distance = s->samples[s->starts];
+        if (s->apply_offset)
+            distance = apply_offset(distance, r);
         ++s->starts;
         if (s->invalid_from && s->starts >= s->invalid_from)
             invalid = 1;

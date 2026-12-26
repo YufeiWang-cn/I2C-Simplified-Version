@@ -11,7 +11,7 @@ static unsigned commands, recoveries, writes, rx_reads, busy_reads;
 static int drop_tx;
 static IrqTransfer *irq_bus;
 static unsigned sleeps;
-static int raise_on_enable;
+static int complete_while_masked;
 #define BASE ((UINTPTR)regs)
 #define REG(offset) regs[(offset) / 4U]
 
@@ -25,7 +25,15 @@ static void reset(void)
     drop_tx = 0;
     irq_bus = NULL;
     sleeps = 0;
-    raise_on_enable = 0;
+    complete_while_masked = 0;
+}
+
+static void advance_command(void)
+{
+    if (busy_reads && --busy_reads == 0) {
+        REG(0x14) = outcome;
+        REG(0x20) = (outcome & 2U) != 0;
+    }
 }
 
 u32 Xil_In32(UINTPTR address)
@@ -35,10 +43,7 @@ u32 Xil_In32(UINTPTR address)
     if (offset >= 0x50U)
         ++rx_reads;
     if (offset == 0x14U && busy_reads) {
-        if (--busy_reads == 0) {
-            REG(0x14) = outcome;
-            REG(0x20) = 1U;
-        }
+        advance_command();
         return 1U;
     }
     return REG(offset);
@@ -72,20 +77,23 @@ void Xil_Out32(UINTPTR address, u32 value)
         REG(0x14) = 1U;
         REG(0x20) = 0U;
         busy_reads = 1U;
+        if (complete_while_masked) {
+            assert(!REG(0x1c));
+            advance_command();
+            assert(REG(0x20) && irq_bus && !irq_bus->completed);
+        }
     }
     REG(offset) = value;
-    if (offset == 0x1cU && value && irq_bus && raise_on_enable) {
-        (void)Xil_In32(BASE + 0x14U); /* Completion before the first wait. */
+    if (offset == 0x1cU && value && irq_bus && REG(0x20))
         on_i2c_irq(irq_bus);
-    }
 }
 
 void usleep(unsigned int usec)
 {
     assert(usec == 1000 && REG(0x1c) == 1);
     ++sleeps;
-    (void)Xil_In32(BASE + 0x14U);
-    if (irq_bus)
+    advance_command();
+    if (irq_bus && REG(0x20))
         on_i2c_irq(irq_bus);
 }
 
@@ -219,19 +227,30 @@ static void test_irq_demo(void)
     assert(!bus.completed);
     assert(transfer_irq(&bus, 0x29, 0xc0, data, data, 3, 5) == I2C_WYF_INVALID);
     REG(0x50) = 0x10aaee;
-    raise_on_enable = 1;
+    complete_while_masked = 1;
     assert(transfer_irq(&bus, 0x29, 0xc0, NULL, data, 3, 5) == 0);
     assert(!sleeps && data[0] == 0xee && data[1] == 0xaa && data[2] == 0x10);
     assert(!REG(0x1c) && !REG(0x20));
-    raise_on_enable = 0;
+    complete_while_masked = 0;
     assert(transfer_irq(&bus, 0x29, 0x50, data, NULL, 3, 5) == 0);
     assert(sleeps == 1 && REG(0x40) == 0x10aaee && !REG(0x20));
     outcome = 6;
     assert(transfer_irq(&bus, 0x29, 0xc0, NULL, data, 3, 5) == I2C_WYF_NACK);
     irq_bus = NULL; /* GIC misconfigured: completion remains pending. */
     outcome = 2;
+    memset(data, 0xa5, sizeof data);
     assert(transfer_irq(&bus, 0x29, 0xc0, NULL, data, 3, 5) == I2C_WYF_POLL_TIMEOUT);
-    assert(sleeps == 7 && !REG(0x1c) && REG(0x20) && rx_reads == 1);
+    assert(sleeps == 7 && !REG(0x1c) && REG(0x14) == 2 && REG(0x20));
+    assert(data[0] == 0xa5 && rx_reads == 1 && commands == 4);
+    on_i2c_irq(&bus); /* Delayed GIC delivery while masked must not ACK. */
+    assert(!bus.completed && REG(0x20));
+
+    irq_bus = &bus;
+    outcome = 1; /* A new START drops old pending. This transfer stays busy. */
+    assert(transfer_irq(&bus, 0x29, 0xc0, NULL, data, 3, 5) == I2C_WYF_POLL_TIMEOUT);
+    assert(sleeps == 12 && !REG(0x1c) && REG(0x14) == 1 && !REG(0x20));
+    assert(transfer_irq(&bus, 0x29, 0xc0, NULL, data, 3, 5) == I2C_WYF_BUSY);
+    assert(data[0] == 0xa5 && rx_reads == 1 && commands == 5 && !recoveries);
 }
 
 int main(void)

@@ -17,6 +17,12 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 - On a cache miss, readback counts only the 44 usable bits in the six-byte map. The first enabled SPAD determines the group. Bits 0–11 are non-aperture and bits 12–43 are aperture. The spare upper nibble of the last byte is ignored during selection and readback.
 - The timing code checks VCSEL decoding, shift bounds and 16-bit macro-clock counts before arithmetic. The combined final timeout must exceed the enabled pre-range timeout. Invalid timing, including a zero integration time in the sigma estimator, returns `VL53L0X_ERROR_INVALID_PARAMS` through the ST API. An I²C read error takes precedence over decoding the register.
 
+## Offset resolution
+
+The calibration computes the signed difference between the Q16.16 target and the retained shots' mean before rounding. It rounds once to the nearest 250 µm register step, with ties away from zero. For a 100 mm target, 25 readings of 99 mm and 25 of 100 mm yield +500 µm. A correction outside the supported −512000 to +511000 µm interval after rounding fails calibration. A successful write updates the cached offset on both calibration and profile reload.
+
+The offset is absolute. The application reads whole millimeters from the device and does not add the correction again. The optional [sensor model](../../tests/firmware/sensor_model.c) checks the register encoding and application of the correction across a simulated reset. Its rounding convention does not predict optical accuracy.
+
 ## Calibration quality check
 
 Both target-based calibrations request 50 unfiltered shots. An API error aborts the run. The local code computes the median distance among shots with `RangeStatus == 0`, then averages only shots within ±20 mm of that median. Signal and SPAD measurements stay paired with the corresponding distance. Fewer than 40 retained shots produce `VL53L0X_ERROR_RANGE_ERROR`.
