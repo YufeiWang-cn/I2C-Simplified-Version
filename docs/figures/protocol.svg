@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="528" viewBox="0 0 1200 528" role="img" aria-labelledby="title desc">
+<title id="title">I²C  ·  读懂两根线</title>
+<desc id="desc">起始和停止条件、数据稳定窗口，以及第 9 个时钟的应答。图示不按比例。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="528" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">I²C  ·  读懂两根线</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">SCL  +  SDA    /    CONCEPT</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="32" y="95" width="558" height="193" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="55" y="131" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">起始与停止</text>
+<text x="567" y="131" fill="#ffca76" font-size="22" font-weight="700" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">S  /  P</text>
+<text x="54" y="190" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
+<text x="54" y="253" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
+<g transform="translate(32 95)">
+<path d="M162 56V176" stroke="#ffca76" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<path d="M452 56V176" stroke="#ffca76" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<path d="M90 72H230V103H381V72H529" stroke="#8bc5ff" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M90 137H162V168H452V137H529" stroke="#5eead4" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="180" y="126" fill="#ffca76" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">S</text>
+<text x="425" y="126" fill="#ffca76" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">P</text>
+<circle cx="162" cy="152" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
+<circle cx="452" cy="152" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
+</g>
+<rect x="610" y="95" width="558" height="193" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="633" y="131" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">数据有效窗口</text>
+<text x="1145" y="131" fill="#8bc5ff" font-size="22" font-weight="700" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">DATA</text>
+<text x="632" y="190" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
+<text x="632" y="253" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
+<g transform="translate(610 95)">
+<rect x="139" y="55" width="121" height="126" rx="4" fill="#1c3e55" stroke="none" stroke-width="1.5"/>
+<rect x="358" y="55" width="121" height="126" rx="4" fill="#1c3e55" stroke="none" stroke-width="1.5"/>
+<path d="M90 103H139V72H260V103H358V72H479V103H529" stroke="#8bc5ff" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M90 137H310V168H529" stroke="#5eead4" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="199" y="116" fill="#e9f2ff" font-size="22" font-weight="700" text-anchor="middle">1</text>
+<text x="419" y="116" fill="#e9f2ff" font-size="22" font-weight="700" text-anchor="middle">0</text>
+</g>
+<rect x="32" y="307" width="558" height="193" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="55" y="343" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">第 9 拍，接收方应答</text>
+<text x="567" y="343" fill="#5eead4" font-size="22" font-weight="700" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">ACK</text>
+<text x="54" y="402" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
+<text x="54" y="465" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
+<g transform="translate(32 307)">
+<rect x="302" y="56" width="129" height="124" rx="4" fill="#342f50" stroke="none" stroke-width="1.5"/>
+<path d="M90 103H125V72H254V103H302V72H431V103H528" stroke="#8bc5ff" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="189" y="113" fill="#a3b8d0" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">8</text>
+<text x="367" y="113" fill="#d1b3ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">9</text>
+<path d="M90 137H278V168H463V137H528" stroke="#5eead4" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="367" cy="168" r="5" fill="#5eead4" stroke="none" stroke-width="0"/>
+</g>
+<rect x="610" y="307" width="558" height="193" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="633" y="343" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">第 9 拍，接收方不应答</text>
+<text x="1145" y="343" fill="#d1b3ff" font-size="22" font-weight="700" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">NACK</text>
+<text x="632" y="402" fill="#8bc5ff" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
+<text x="632" y="465" fill="#5eead4" font-size="19" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
+<g transform="translate(610 307)">
+<rect x="302" y="56" width="129" height="124" rx="4" fill="#342f50" stroke="none" stroke-width="1.5"/>
+<path d="M90 103H125V72H254V103H302V72H431V103H528" stroke="#8bc5ff" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="189" y="113" fill="#a3b8d0" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">8</text>
+<text x="367" y="113" fill="#d1b3ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">9</text>
+<path d="M90 168H278V137H528" stroke="#5eead4" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="367" cy="137" r="5" fill="#d1b3ff" stroke="none" stroke-width="0"/>
+</g>
+</g>
+</svg>

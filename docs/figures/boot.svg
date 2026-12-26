@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+<title id="title">初始化与参考校准</title>
+<desc id="desc">每次冷启动都执行 VHV 和相位校准。根据是否提供参数，运行参考 SPAD 管理或恢复参考 SPAD 配置。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="420" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">初始化与参考校准</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">STARTUP    /    ST API</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="32" y="173" width="201" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="132.5" y="212" fill="#8bc5ff" font-size="22" font-weight="650" text-anchor="middle">上电或硬复位</text>
+<text x="132.5" y="247" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">ID = 0xEE</text>
+<rect x="284" y="173" width="187" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="377.5" y="212" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="middle">DataInit</text>
+<text x="377.5" y="247" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">StaticInit</text>
+<rect x="556" y="105" width="279" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="695.5" y="144" fill="#5eead4" font-size="22" font-weight="650" text-anchor="middle">首次启动</text>
+<text x="695.5" y="179" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">参考 SPAD 管理</text>
+<rect x="556" y="245" width="279" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="695.5" y="284" fill="#d1b3ff" font-size="22" font-weight="650" text-anchor="middle">有本机参数</text>
+<text x="695.5" y="319" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">恢复 SPAD 配置</text>
+<rect x="911" y="173" width="256" height="97" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="1039" y="212" fill="#ffca76" font-size="22" font-weight="650" text-anchor="middle">VHV 与相位校准</text>
+<text x="1039" y="247" fill="#e9f2ff" font-size="20" font-weight="500" text-anchor="middle">每次冷启动</text>
+<path d="M238 222L279 222" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M271 227L279 222L271 217" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M471 222H511V153H531 M511 222V294H531" stroke="#52708e" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="511" cy="222" r="4" fill="#e9f2ff" stroke="none" stroke-width="0"/>
+<path d="M525 153L549 153" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M541 158L549 153L541 148" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M525 294L549 294" stroke="#d1b3ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M541 299L549 294L541 289" stroke="#d1b3ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M835 153H872V294H835" stroke="#52708e" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="872" cy="222" r="4" fill="#e9f2ff" stroke="none" stroke-width="0"/>
+<path d="M872 222L904 222" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M896 227L904 222L896 217" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32 365H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="600" y="399" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="middle">校准成功后，按需应用偏移与串扰参数，再进入单次测距循环。</text>
+</g>
+</svg>

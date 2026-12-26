@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="467" viewBox="0 0 1200 467" role="img" aria-labelledby="title desc">
+<title id="title">VL53L0X  ·  从光脉冲到距离</title>
+<desc id="desc">传感器内部 MCU 控制测距核心。VCSEL 发射红外光，目标的反射光由 SPAD 阵列接收。主机通过 I²C 读取测距结果。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="467" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">VL53L0X  ·  从光脉冲到距离</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">TIME OF FLIGHT    /    ToF</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="255" y="97" width="621" height="284" rx="17" fill="#0f2338" stroke="#52708e" stroke-width="1.5"/>
+<text x="280" y="134" fill="#8bc5ff" font-size="23" font-weight="650" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">VL53L0X</text>
+<rect x="33" y="180" width="158" height="121" rx="14" fill="#103238" stroke="#2b706b" stroke-width="1.5"/>
+<text x="112" y="228" fill="#5eead4" font-size="24" font-weight="700" text-anchor="middle">FPGA</text>
+<text x="112" y="268" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">I2C</text>
+<path d="M197 241L274 241" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M266 246L274 241L266 236" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M205 236L197 241L205 246" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="280" y="165" width="216" height="156" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="388" y="205" fill="#e9f2ff" font-size="23" font-weight="650" text-anchor="middle">内部 MCU</text>
+<text x="388" y="245" fill="#a3b8d0" font-size="21" font-weight="500" text-anchor="middle">寄存器与 NVM</text>
+<text x="388" y="286" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="middle">测距核心</text>
+<rect x="594" y="138" width="248" height="81" rx="14" fill="#2f2837" stroke="#715564" stroke-width="1.5"/>
+<text x="718" y="172" fill="#ffca76" font-size="22" font-weight="650" text-anchor="middle">VCSEL 发射器</text>
+<text x="718" y="201" fill="#e9f2ff" font-size="19" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">940 nm</text>
+<rect x="594" y="263" width="248" height="81" rx="14" fill="#103238" stroke="#2b706b" stroke-width="1.5"/>
+<text x="718" y="297" fill="#5eead4" font-size="22" font-weight="650" text-anchor="middle">SPAD 阵列</text>
+<text x="718" y="326" fill="#e9f2ff" font-size="19" font-weight="500" text-anchor="middle">接收回波</text>
+<path d="M503 180L586 180" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M578 185L586 180L578 175" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M586 302L503 302" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M511 297L503 302L511 307" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1104 114V361" stroke="#52708e" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 127l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 151l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 175l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 199l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 223l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 247l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 271l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 295l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 319l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1108 343l25 -19" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1056" y="128" fill="#e9f2ff" font-size="21" font-weight="650" text-anchor="middle">目标</text>
+<path d="M850 178L1097 239" stroke="#ffca76" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1088 242L1097 239L1090 232" stroke="#ffca76" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1097 244L850 305" stroke="#5eead4" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M857 298L850 305L859 308" stroke="#5eead4" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M876 363H1094" stroke="#a3b8d0" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<text x="985" y="349" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="middle">距离 d</text>
+<text x="40" y="434" fill="#8bc5ff" font-size="22" font-weight="650" text-anchor="start">单次测距</text>
+<text x="198" y="434" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">通过 I²C 轮询就绪状态，读取距离和质量标志，再清除中断。</text>
+</g>
+</svg>

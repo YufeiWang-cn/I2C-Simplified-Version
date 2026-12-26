@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="456" viewBox="0 0 1200 456" role="img" aria-labelledby="title desc">
+<title id="title">I²C  ·  一条总线，多个地址</title>
+<desc id="desc">两条线各用一个等效上拉。只有带圆点的地方电气相连。FPGA 为唯一主机，另一个地址只作示例。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="456" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">I²C  ·  一条总线，多个地址</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">OPEN DRAIN    /    7 BIT</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="50" y="265" width="300" height="120" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="200" y="315" fill="#e9f2ff" font-size="25" font-weight="650" text-anchor="middle">FPGA 主机</text>
+<text x="200" y="354" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">i2c_wyf</text>
+<rect x="456" y="265" width="300" height="120" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="606" y="315" fill="#e9f2ff" font-size="25" font-weight="650" text-anchor="middle">VL53L0X</text>
+<text x="606" y="354" fill="#5eead4" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0x29</text>
+<rect x="830" y="265" width="300" height="120" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="980" y="315" fill="#e9f2ff" font-size="25" font-weight="650" text-anchor="middle">其他从机</text>
+<text x="980" y="354" fill="#d1b3ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0x48  (example)</text>
+<path d="M119 173H1136" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="47" y="180" fill="#8bc5ff" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SCL</text>
+<path d="M344 104v12l-7 5 14 7-14 7 14 7-7 5V173" stroke="#8bc5ff" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="344" cy="173" r="5" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<path d="M159 173V265" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="159" cy="173" r="5" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<circle cx="159" cy="265" r="9" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<circle cx="159" cy="265" r="4" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<path d="M565 173V265" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="565" cy="173" r="5" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<circle cx="565" cy="265" r="9" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<circle cx="565" cy="265" r="4" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<path d="M939 173V265" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="939" cy="173" r="5" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<circle cx="939" cy="265" r="9" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<circle cx="939" cy="265" r="4" fill="#8bc5ff" stroke="none" stroke-width="0"/>
+<path d="M119 223H1136" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="47" y="230" fill="#5eead4" font-size="23" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">SDA</text>
+<path d="M400 104v12l-7 5 14 7-14 7 14 7-7 5V223" stroke="#5eead4" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="400" cy="223" r="5" fill="#5eead4" stroke="none" stroke-width="0"/>
+<path d="M400 167V179" stroke="#0c192b" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M400 162V184" stroke="#5eead4" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M243 223V265" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="243" cy="223" r="5" fill="#5eead4" stroke="none" stroke-width="0"/>
+<circle cx="243" cy="265" r="9" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<circle cx="243" cy="265" r="4" fill="#5eead4" stroke="none" stroke-width="0"/>
+<path d="M649 223V265" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="649" cy="223" r="5" fill="#5eead4" stroke="none" stroke-width="0"/>
+<circle cx="649" cy="265" r="9" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<circle cx="649" cy="265" r="4" fill="#5eead4" stroke="none" stroke-width="0"/>
+<path d="M1023 223V265" stroke="#5eead4" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1023" cy="223" r="5" fill="#5eead4" stroke="none" stroke-width="0"/>
+<circle cx="1023" cy="265" r="9" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<circle cx="1023" cy="265" r="4" fill="#5eead4" stroke="none" stroke-width="0"/>
+<path d="M159 208V239" stroke="#0c192b" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M565 208V239" stroke="#0c192b" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M939 208V239" stroke="#0c192b" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M159 203V244" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M565 203V244" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M939 203V244" stroke="#8bc5ff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M180 104H434" stroke="#ffca76" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="344" cy="104" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
+<circle cx="400" cy="104" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
+<text x="48" y="111" fill="#ffca76" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">V_PULLUP</text>
+<text x="492" y="118" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">每根线各自上拉，空闲时 SCL 和 SDA 均为高电平</text>
+<text x="600" y="431" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="middle">主机与从机只拉低或释放总线。圆点表示电气连接，交叉无点表示不相连。</text>
+</g>
+</svg>

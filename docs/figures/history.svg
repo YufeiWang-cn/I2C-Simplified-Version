@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="543" viewBox="0 0 1200 543" role="img" aria-labelledby="title desc">
+<title id="title">早期实验  ·  调试器与串口记录</title>
+<desc id="desc">从旧截图转录调试器接收和发送的十六进制数，以及原始串口输出前 25 个连续可见数值。原记录没有单位。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="543" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">早期实验  ·  调试器与串口记录</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">ARCHIVE    /    RAW DATA</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="32" y="102" width="557" height="119" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="56" y="143" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start">调试器接收的两个字节</text>
+<text x="56" y="194" fill="#8bc5ff" font-size="30" font-weight="650" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">00   E1</text>
+<text x="559" y="193" fill="#a3b8d0" font-size="19" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">RX  /  HEX</text>
+<rect x="611" y="102" width="557" height="119" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="635" y="143" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start">调试器发送的字节</text>
+<text x="635" y="194" fill="#5eead4" font-size="30" font-weight="650" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">55</text>
+<text x="1138" y="193" fill="#a3b8d0" font-size="19" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">TX  /  HEX</text>
+<text x="35" y="265" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">早期测距脚本输出</text>
+<text x="1166" y="265" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">连续可见的 25 个数值，按原顺序排列</text>
+<path d="M87 460H1162" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="71" y="466" fill="#a3b8d0" font-size="17" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">0</text>
+<path d="M87 404H1162" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="71" y="410" fill="#a3b8d0" font-size="17" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">100</text>
+<path d="M87 348H1162" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="71" y="354" fill="#a3b8d0" font-size="17" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">200</text>
+<rect x="96" y="324" width="24" height="136" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="108" y="314" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">242</text>
+<rect x="139" y="319" width="24" height="141" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="151" y="309" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">251</text>
+<rect x="182" y="456" width="24" height="4" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="194" y="446" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">8</text>
+<rect x="225" y="330" width="24" height="130" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="237" y="320" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">232</text>
+<rect x="268" y="328" width="24" height="132" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="280" y="318" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">236</text>
+<rect x="311" y="326" width="24" height="134" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="323" y="316" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">239</text>
+<rect x="354" y="331" width="24" height="129" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="366" y="321" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">231</text>
+<rect x="397" y="319" width="24" height="141" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="409" y="309" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">251</text>
+<rect x="440" y="322" width="24" height="138" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="452" y="312" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">247</text>
+<rect x="483" y="325" width="24" height="135" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="495" y="315" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">241</text>
+<rect x="526" y="322" width="24" height="138" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="538" y="312" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">247</text>
+<rect x="569" y="449" width="24" height="11" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="581" y="439" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">20</text>
+<rect x="612" y="454" width="24" height="6" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="624" y="444" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">10</text>
+<rect x="655" y="450" width="24" height="10" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="667" y="440" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">18</text>
+<rect x="698" y="319" width="24" height="141" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="710" y="309" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">251</text>
+<rect x="741" y="396" width="24" height="64" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="753" y="386" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">115</text>
+<rect x="784" y="391" width="24" height="69" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="796" y="381" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">124</text>
+<rect x="827" y="380" width="24" height="80" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="839" y="370" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">142</text>
+<rect x="870" y="386" width="24" height="74" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="882" y="376" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">132</text>
+<rect x="913" y="449" width="24" height="11" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="925" y="439" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">20</text>
+<rect x="956" y="436" width="24" height="24" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="968" y="426" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">43</text>
+<rect x="999" y="421" width="24" height="39" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="1011" y="411" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">70</text>
+<rect x="1042" y="449" width="24" height="11" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="1054" y="439" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">20</text>
+<rect x="1085" y="402" width="24" height="58" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="1097" y="392" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">104</text>
+<rect x="1128" y="421" width="24" height="39" rx="3" fill="#4e91c6" stroke="none" stroke-width="1.5"/>
+<text x="1140" y="411" fill="#e9f2ff" font-size="17" font-weight="500" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">70</text>
+<text x="34" y="510" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="start">调试器模拟从机，0x55 属于测试数据。脚本原记录未注明单位、目标距离或质量状态。</text>
+</g>
+</svg>

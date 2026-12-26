@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="483" viewBox="0 0 1200 483" role="img" aria-labelledby="title desc">
+<title id="title">测距配置  ·  ST 的四组参考参数</title>
+<desc id="desc">数据来自 ST UM2039 表 6，柱长编码测量时间预算，右侧为典型最大距离。本工程单次预算 33 ms，未启用长距配置。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="483" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">测距配置  ·  ST 的四组参考参数</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">ST UM2039    /    TABLE 6</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="41" y="119" fill="#a3b8d0" font-size="21" font-weight="650" text-anchor="start">参考配置</text>
+<text x="274" y="119" fill="#a3b8d0" font-size="21" font-weight="650" text-anchor="start">单次时间预算</text>
+<text x="916" y="119" fill="#a3b8d0" font-size="21" font-weight="650" text-anchor="start">白靶典型最大距离</text>
+<text x="42" y="174" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">默认</text>
+<rect x="277" y="156" width="498" height="22" rx="5" fill="#12263d" stroke="none" stroke-width="1.5"/>
+<rect x="277" y="156" width="74.7" height="22" rx="5" fill="#8bc5ff" stroke="none" stroke-width="1.5"/>
+<text x="881" y="175" fill="#8bc5ff" font-size="22" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">30 ms</text>
+<text x="942" y="175" fill="#e9f2ff" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">1.2 m</text>
+<text x="42" y="237" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">高精度</text>
+<rect x="277" y="219" width="498" height="22" rx="5" fill="#12263d" stroke="none" stroke-width="1.5"/>
+<rect x="277" y="219" width="498.00000000000006" height="22" rx="5" fill="#d1b3ff" stroke="none" stroke-width="1.5"/>
+<text x="881" y="238" fill="#d1b3ff" font-size="22" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">200 ms</text>
+<text x="942" y="238" fill="#e9f2ff" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">1.2 m</text>
+<text x="42" y="300" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">长距离</text>
+<rect x="277" y="282" width="498" height="22" rx="5" fill="#12263d" stroke="none" stroke-width="1.5"/>
+<rect x="277" y="282" width="82.17" height="22" rx="5" fill="#ffca76" stroke="none" stroke-width="1.5"/>
+<text x="881" y="301" fill="#ffca76" font-size="22" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">33 ms</text>
+<text x="942" y="301" fill="#e9f2ff" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">2.0 m</text>
+<text x="1026" y="300" fill="#ffca76" font-size="19" font-weight="500" text-anchor="start">暗环境</text>
+<text x="42" y="363" fill="#e9f2ff" font-size="22" font-weight="650" text-anchor="start">高速</text>
+<rect x="277" y="345" width="498" height="22" rx="5" fill="#12263d" stroke="none" stroke-width="1.5"/>
+<rect x="277" y="345" width="49.800000000000004" height="22" rx="5" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="881" y="364" fill="#5eead4" font-size="22" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">20 ms</text>
+<text x="942" y="364" fill="#e9f2ff" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">1.2 m</text>
+<path d="M32 395H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="40" y="428" fill="#5eead4" font-size="21" font-weight="650" text-anchor="start">本工程</text>
+<text x="181" y="428" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">33 ms 预算，信号阈值 0.25 MCPS，Sigma 阈值 18 mm。</text>
+<text x="181" y="461" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="start">参考距离受环境光和目标反射率影响。相同时间预算不代表相同配置。</text>
+</g>
+</svg>

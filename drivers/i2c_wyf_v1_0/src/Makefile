@@ -1,7 +1,7 @@
 COMPILER=
 ARCHIVER=
 CP=cp
-COMPILER_FLAGS=
+COMPILER_FLAGS=-c
 EXTRA_COMPILER_FLAGS=
 LIB=libxil.a
 
@@ -9,18 +9,21 @@ RELEASEDIR=../../../lib
 INCLUDEDIR=../../../include
 INCLUDES=-I./. -I${INCLUDEDIR}
 
-INCLUDEFILES=*.h
-LIBSOURCES=*.c
-OUTS = *.o
+# Windows toolchains may pass a literal wildcard to gcc or ar.
+INCLUDEFILES := $(wildcard *.h)
+LIBSOURCES := $(wildcard *.c)
+OUTS := $(LIBSOURCES:.c=.o)
+
+.PHONY: libs include clean
 
 libs:
 	echo "Compiling i2c_wyf..."
 	$(COMPILER) $(COMPILER_FLAGS) $(EXTRA_COMPILER_FLAGS) $(INCLUDES) $(LIBSOURCES)
 	$(ARCHIVER) -r ${RELEASEDIR}/${LIB} ${OUTS}
-	make clean
+	$(MAKE) clean
 
 include:
 	${CP} $(INCLUDEFILES) $(INCLUDEDIR)
 
 clean:
-	rm -rf ${OUTS}
+	rm -f -- $(OUTS)

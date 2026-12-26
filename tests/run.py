@@ -78,6 +78,8 @@ def main():
     host_tests()
     simulate(rtl, "axi_tb")
     simulate(rtl, "i2c_tb", flags=["+trace"] + (["+vcd"] if args.vcd else []))
+    # PYNQ-Z1 walkthrough: PS FCLK_CLK0 drives the AXI bus at 100 MHz.
+    simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=100000000"])
     simulate(rtl, "i2c_tb", ["-Pi2c_tb.CLK_HZ=10000000", "-Pi2c_tb.I2C_HZ=73000"])
     check(sys.executable, "tests/timing.py", *([] if args.update_figures else ["--check"]))
 

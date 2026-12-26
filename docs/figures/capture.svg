@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="425" viewBox="0 0 1200 425" role="img" aria-labelledby="title desc">
+<title id="title">读 ID  ·  什么时候能取走数据？</title>
+<desc id="desc">默认 testbench 第二笔事务的末段。711.204 微秒时从 FINISH 返回 IDLE，状态为 DONE，同时 RX 更新为 EE。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="425" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">读 ID  ·  什么时候能取走数据？</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">RTL SIM    /    125 MHz</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M201 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<text x="201" y="106" fill="#a3b8d0" font-size="18" font-weight="500" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">596.012 µs</text>
+<path d="M275 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M870 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<text x="870" y="106" fill="#a3b8d0" font-size="18" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">686.156 µs</text>
+<path d="M944 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M1019 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<path d="M1056 120V352" stroke="#ffca76" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<text x="1056" y="106" fill="#ffca76" font-size="18" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">711.204 µs</text>
+<path d="M1166 120V352" stroke="#29435e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<text x="35" y="172" fill="#a3b8d0" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">state</text>
+<text x="35" y="248" fill="#a3b8d0" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">status</text>
+<text x="35" y="324" fill="#a3b8d0" font-size="22" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">data_rd</text>
+<rect x="202.5" y="140" width="71" height="50" rx="6" fill="#12263d" stroke="#8bc5ff" stroke-width="1.8"/>
+<text x="238" y="172" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">03</text>
+<rect x="276.5" y="140" width="592" height="50" rx="6" fill="#12263d" stroke="#5eead4" stroke-width="1.8"/>
+<text x="573" y="172" fill="#5eead4" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">06  /  RX</text>
+<rect x="871.5" y="140" width="71" height="50" rx="6" fill="#12263d" stroke="#d1b3ff" stroke-width="1.8"/>
+<text x="907" y="172" fill="#d1b3ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">07</text>
+<rect x="945.5" y="140" width="72" height="50" rx="6" fill="#12263d" stroke="#ffca76" stroke-width="1.8"/>
+<text x="982" y="172" fill="#ffca76" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">08</text>
+<rect x="1020.5" y="140" width="34" height="50" rx="6" fill="#12263d" stroke="#ffca76" stroke-width="1.8"/>
+<text x="1038" y="172" fill="#ffca76" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">0C</text>
+<rect x="1057.5" y="140" width="107" height="50" rx="6" fill="#12263d" stroke="#e9f2ff" stroke-width="1.8"/>
+<text x="1111" y="172" fill="#e9f2ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">00</text>
+<rect x="202.5" y="216" width="852" height="50" rx="6" fill="#12263d" stroke="#8bc5ff" stroke-width="1.8"/>
+<text x="629" y="248" fill="#8bc5ff" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">01   /   BUSY</text>
+<rect x="1057.5" y="216" width="107" height="50" rx="6" fill="#12263d" stroke="#ffca76" stroke-width="1.8"/>
+<text x="1111" y="248" fill="#ffca76" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">02</text>
+<rect x="202.5" y="292" width="852" height="50" rx="6" fill="#12263d" stroke="#a3b8d0" stroke-width="1.8"/>
+<text x="629" y="324" fill="#a3b8d0" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">00</text>
+<rect x="1057.5" y="292" width="107" height="50" rx="6" fill="#12263d" stroke="#5eead4" stroke-width="1.8"/>
+<text x="1111" y="324" fill="#5eead4" font-size="20" font-weight="600" text-anchor="middle" font-family="Consolas, DejaVu Sans Mono, monospace">EE</text>
+<path d="M32 365H1168" stroke="#29435e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="33" y="403" fill="#e9f2ff" font-size="20" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">03 ACK    06 RX    07 NACK    08 STOP    0C FINISH    00 IDLE</text>
+</g>
+</svg>

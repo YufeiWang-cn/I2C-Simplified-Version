@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="758" viewBox="0 0 1200 758" role="img" aria-labelledby="title desc">
+<title id="title">读写流程  ·  状态机走过哪些步骤</title>
+<desc id="desc">读写都从写地址开始，每个 TX 字节都接 ACK 状态。读操作在重复起始后接收一个字节并由主机 NACK 结束。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="758" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
+<rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
+<text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">读写流程  ·  状态机走过哪些步骤</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">FSM    /    SINGLE BYTE</text>
+<path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="32" y="96" width="557" height="508" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="56" y="139" fill="#8bc5ff" font-size="25" font-weight="700" text-anchor="start">写启动命令</text>
+<text x="561" y="139" fill="#a3b8d0" font-size="20" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">0x00  ←  0x01</text>
+<path d="M64 195L64 236" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 228L64 236L69 228" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="185" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="192" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">IDLE</text>
+<text x="563" y="192" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">en 上升沿</text>
+<path d="M64 260L64 301" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 293L64 301L69 293" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="250" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="257" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">BUS_FREE → START_HOLD</text>
+<text x="563" y="257" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">起始</text>
+<path d="M64 326L64 367" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 359L64 367L69 359" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="316" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="323" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   52 → ACK</text>
+<text x="563" y="323" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">写地址</text>
+<path d="M64 391L64 432" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 424L64 432L69 424" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="381" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="388" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   00 → ACK</text>
+<text x="563" y="388" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">寄存器</text>
+<path d="M64 456L64 497" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 489L64 497L69 489" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="446" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="453" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   01 → ACK</text>
+<text x="563" y="453" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">写数据</text>
+<path d="M64 522L64 563" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M59 555L64 563L69 555" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64" cy="512" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="519" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">STOP → FINISH</text>
+<text x="563" y="519" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">释放总线</text>
+<circle cx="64" cy="577" r="8" fill="#0c192b" stroke="#8bc5ff" stroke-width="3"/>
+<text x="90" y="584" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">IDLE</text>
+<text x="563" y="584" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">DONE = 1</text>
+<rect x="611" y="96" width="557" height="508" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
+<text x="635" y="139" fill="#5eead4" font-size="25" font-weight="700" text-anchor="start">读型号 ID</text>
+<text x="1140" y="139" fill="#a3b8d0" font-size="20" font-weight="600" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">0xC0  →  0xEE</text>
+<path d="M643 195L643 220" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 212L643 220L648 212" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="185" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="192" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">IDLE</text>
+<text x="1142" y="192" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">en 上升沿</text>
+<path d="M643 244L643 269" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 261L643 269L648 261" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="234" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="241" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">BUS_FREE → START_HOLD</text>
+<text x="1142" y="241" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">起始</text>
+<path d="M643 293L643 318" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 310L643 318L648 310" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="283" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="290" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   52 → ACK</text>
+<text x="1142" y="290" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">写地址</text>
+<path d="M643 342L643 367" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 359L643 367L648 359" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="332" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="339" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   C0 → ACK</text>
+<text x="1142" y="339" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">寄存器</text>
+<path d="M643 391L643 416" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 408L643 416L648 408" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="381" r="8" fill="#0c192b" stroke="#ffca76" stroke-width="3"/>
+<text x="669" y="388" fill="#ffca76" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">RESTART → START_HOLD</text>
+<text x="1142" y="388" fill="#ffca76" font-size="20" font-weight="500" text-anchor="end">重复起始</text>
+<path d="M643 440L643 465" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 457L643 465L648 457" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="430" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="437" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">TX   53 → ACK</text>
+<text x="1142" y="437" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">读地址</text>
+<path d="M643 489L643 514" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 506L643 514L648 506" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="479" r="8" fill="#0c192b" stroke="#d1b3ff" stroke-width="3"/>
+<text x="669" y="486" fill="#d1b3ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">RX   EE → NACK</text>
+<text x="1142" y="486" fill="#d1b3ff" font-size="20" font-weight="500" text-anchor="end">主机结束读</text>
+<path d="M643 538L643 563" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M638 555L643 563L648 555" stroke="#52708e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="643" cy="528" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="535" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">STOP → FINISH</text>
+<text x="1142" y="535" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">提交 RX</text>
+<circle cx="643" cy="577" r="8" fill="#0c192b" stroke="#5eead4" stroke-width="3"/>
+<text x="669" y="584" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">IDLE</text>
+<text x="1142" y="584" fill="#a3b8d0" font-size="20" font-weight="500" text-anchor="end">DONE = 1</text>
+<circle cx="48" cy="645" r="5" fill="#ff929d" stroke="none" stroke-width="0"/>
+<text x="68" y="652" fill="#ff929d" font-size="21" font-weight="650" text-anchor="start">从机拒答</text>
+<text x="213" y="652" fill="#e9f2ff" font-size="21" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">ACK → STOP → FINISH → IDLE</text>
+<text x="1155" y="652" fill="#ff929d" font-size="21" font-weight="650" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">DONE + NACK</text>
+<circle cx="48" cy="689" r="5" fill="#ffca76" stroke="none" stroke-width="0"/>
+<text x="68" y="696" fill="#ffca76" font-size="21" font-weight="650" text-anchor="start">半周期超时</text>
+<text x="213" y="696" fill="#e9f2ff" font-size="21" font-weight="500" text-anchor="start">直接释放 SCL 和 SDA，回到 IDLE</text>
+<text x="1155" y="696" fill="#ffca76" font-size="21" font-weight="650" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">DONE + BUS_TIMEOUT</text>
+<text x="37" y="735" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="start">字节按十六进制标注。读末尾的主机 NACK 是正常结束，失败时 RX 保留原值。</text>
+</g>
+</svg>
