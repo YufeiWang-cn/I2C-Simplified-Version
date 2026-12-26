@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 BUILD = Path("build")
 DRIVER = "drivers/i2c_wyf_v1_0/src"
 DEMO = "examples/vl53l0x"
+ST = "third_party/vl53l0x/core"
 
 
 def check(*args):
@@ -40,13 +41,31 @@ def simulate(rtl, bench, params=(), flags=()):
 
 
 def host_tests():
-    cc = [os.environ.get("CC", "gcc"), "-std=c99", "-O2", "-Wall", "-Wextra",
-          "-Werror", "-pedantic", "-Itests/c", "-I" + DRIVER, "-I" + DEMO]
-    exe = "build/test_driver" + (".exe" if os.name == "nt" else "")
-    check(*cc, "-fsyntax-only", DEMO + "/main.c")
-    check(*cc, DRIVER + "/i2c_wyf.c", DRIVER + "/i2c_wyf_selftest.c",
-          DEMO + "/vl53l0x.c", "tests/c/test_driver.c", "-o", exe)
-    check(exe)
+    common = [os.environ.get("CC", "gcc"), "-O2", "-Wall", "-Wextra",
+              "-Itests/c", "-I" + DRIVER, "-I" + DEMO, "-I" + ST + "/inc"]
+    cc = common + ["-std=c99", "-Werror", "-pedantic"]
+
+    def run_test(name, *sources):
+        exe = "build/" + name + (".exe" if os.name == "nt" else "")
+        check(*cc, "tests/c/" + name + ".c", *sources, "-o", exe)
+        check(exe)
+
+    saved = "-DWYF_PROFILE={7,0,-3000,0}"
+    for opts in ([], ["-DWYF_MODE=WYF_OFFSET"],
+                 ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved]):
+        check(*cc, *opts, "-fsyntax-only", DEMO + "/main.c")
+    run_test("test_driver", DRIVER + "/i2c_wyf.c", DRIVER + "/i2c_wyf_selftest.c")
+    platform = DEMO + "/vl53l0x_platform.c"
+    run_test("test_platform", platform)
+
+    # ST's trace macros use GNU variadic syntax. Keep our C99 checks strict.
+    objects = []
+    for src in sorted(Path(ST, "src").glob("*.c")):
+        obj = BUILD / (src.stem + ".o")
+        check(*common, "-std=gnu99", "-Wno-unused-parameter", "-c", src, "-o", obj)
+        objects.append(obj)
+    run_test("test_sensor", "tests/c/sensor_model.c", platform,
+             DEMO + "/vl53l0x.c", *objects)
 
 
 def main():
