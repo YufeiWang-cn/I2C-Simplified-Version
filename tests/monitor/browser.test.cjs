@@ -87,7 +87,14 @@ async function testSerial(page) {
     await receive(page, "7,385\r\n0,12", "#filtered", "385");
     assert.equal(await page.inputValue("#channel"), "0");
 
-    await page.click("#reset");
+    // A reconnect or reset can be followed by a fault before the next
+    // animation frame. Check the visible state in the same event-loop turn.
+    const cleared = await page.evaluate(() => {
+        document.querySelector("#reset").click();
+        return ["count", "invalid", "raw", "filtered"].map(id =>
+            document.getElementById(id).textContent);
+    });
+    assert.deepEqual(cleared, ["0", "0", "—", "—"]);
     await receive(page, "3,123\r\n0,105,104\n1,200,200\n0,109,108\n", "#raw", "109");
     assert.equal(await page.textContent("#count"), "2");
     await receive(page, "sensor=0 invalid RangeStatus=2\n", "#invalid", "1");

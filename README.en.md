@@ -127,7 +127,7 @@ Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web
 
 Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart.
 
-A new serial session selects the first channel that sends a sample. Clearing the log discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
+A new serial session selects the first channel that sends a sample. Clearing or reconnecting immediately resets the counters and distance fields. Clearing the log also discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
 
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 

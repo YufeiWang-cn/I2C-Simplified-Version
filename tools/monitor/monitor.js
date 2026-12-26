@@ -100,7 +100,9 @@ function pause(value) {
     paused = value;
     $("freeze").textContent = paused ? "继续显示" : "暂停显示";
     $("freeze").setAttribute("aria-pressed", String(paused));
-    if (!paused) schedule();
+    // Reset and channel changes must replace the previous readings before
+    // a ready/failure message can arrive, even between animation frames.
+    if (!paused) render();
 }
 
 function reset() {
@@ -110,8 +112,8 @@ function reset() {
     messages.length = 0;
     sequence = 0;
     $("save").disabled = true;
-    pause(false);
     log("等待数据。无效样本会在曲线上留出断点。");
+    pause(false);
 }
 
 function exportSamples() {

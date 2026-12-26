@@ -97,7 +97,7 @@ node tests/monitor/browser.test.cjs build/ranging-uart.log
 - [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。覆盖 4 个非法输入及 18 个构建异常，包括时钟缺失或周期错误、触发器覆盖不全、缺少受约束的建立或保持路径、无效或负裕量，均须阻止导出 XSA。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
 - [示例脚本](../tests/hardware/examples_smoke.tcl) 检查独立仿真和 JTAG 的 AXI 操作，验证读回值不受十六进制大小写影响、失败能上报、无关事务得到保留。另用 Icarus 运行 [AXI 示例](../hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v)，正常读回必须成功，注入 `X` 则必须失败并报告读回不匹配。
 - [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段、故障阶段、采样序号与事件保留上限。
-- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。同时覆盖初始化失败且无样本时的故障导出。省略命令末尾的日志路径可单独测试监视器。预览保存在 `build/monitor-preview.png`。
+- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。清空或重连时检查距离和计数能否立即归零或留空。即使在下一帧前收到初始化失败消息，也应能单独导出故障。省略命令末尾的日志路径可单独测试监视器。预览保存在 `build/monitor-preview.png`。
 - [文档检查](../tests/docs.py) 逐级核对路径大小写、锚点、历史提交、命令入口、监视器页面的脚本和样式表，检查 SVG、图集、XDC、串口格式与 Vitis 导入清单，并编译 README 的 C 示例。此检查不需要访问外部网站。
 
 ## 实板验收清单
