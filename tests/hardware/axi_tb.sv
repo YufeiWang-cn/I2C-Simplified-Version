@@ -109,15 +109,29 @@ module axi_tb;
     always @(negedge sda) if (reset_n && scl) starts = starts + 1;
     always @(posedge sda) if (reset_n && scl) stops = stops + 1;
 
-    // Exercise the BSP's two TX patterns with an outstanding completion.
-    // The following 16-byte transfer must send the original payload.
+    // Sample the bus twice before any pattern write. Use the actual AXI
+    // responses for restoration, with a separate check against the payload.
     task automatic check_tx_restore;
         reg [31:0] saved [0:3];
         reg [31:0] pattern;
         for (integer i = 0; i < 4; i++) begin
-            saved[i] = 32'h83828180 + i * 32'h04040404;
-            read_reg(TX0 + 4*i, saved[i]);
+            send_ar(TX0 + 4*i);
+            while (rvalid !== 1'b1) @(negedge clk);
+            saved[i] = rdata;
+            check_r(32'h83828180 + i * 32'h04040404, i);
         end
+        for (integer i = 0; i < 4; i++) begin
+            send_ar(TX0 + 4*i);
+            check_r(saved[i], 3-i);
+        end
+        // JTAG tests TX0 alone. Check the TX alias and untouched words.
+        write_reg(TX0, 32'habcd1234);
+        read_reg(TX, 32'habcd1234);
+        write_reg(TX0, saved[0]);
+        for (integer i = 0; i < 4; i++)
+            read_reg(TX0 + 4*i, saved[i]);
+        // The BSP tests all four words while IRQ is pending. The next
+        // 16-byte transfer must send the original bytes.
         for (integer pass = 0; pass < 2; pass++) begin
             pattern = pass ? 32'h5aa55aa5 : 32'ha55aa55a;
             for (integer i = 0; i < 4; i++)
@@ -315,7 +329,7 @@ module axi_tb;
         write_reg(IRQ_ENABLE, 0);
         if (irq !== 0) $fatal(1, "Interrupt mask failed");
         read_reg(IRQ_PENDING, 1);
-        $display("PASS axi_tb: split channels, strobes, stalls, bounds, TX restore, IRQ, bursts, recovery");
+        $display("PASS axi_tb: split channels, strobes, stalls, bounds, TX snapshot and restore, IRQ, bursts, recovery");
         $finish;
     end
 endmodule

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="580" viewBox="0 0 1200 580" role="img" aria-labelledby="title desc">
+  <title id="title">同一份串扰参数，为什么读到两个值？</title>
+  <desc id="desc">以 Q16.16 原始值 1093 为例。硬件寄存器 136 换算为 1088，硬件模式下计算 Sigma 也用 1088。软件补偿和批量参数快照保留完整的 1093。</desc>
+  <style>
+    text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #e9f2ff; font-size: 21px }
+    .title { font-size: 29px; font-weight: 700 }
+    .mono { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 20px; fill: #a7bdd4 }
+    .value { font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 38px; font-weight: 700 }
+    .chip { fill: #89c9ff }
+    .soft { fill: #5eead4 }
+    .label { font-size: 23px; font-weight: 700 }
+    .note { font-size: 19px; fill: #b7cde2 }
+  </style>
+  <rect width="1200" height="580" rx="18" fill="#0c192b"/>
+  <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4"/>
+  <text class="title" x="53" y="47">同一份串扰参数，为什么读到两个值？</text>
+  <text class="mono" x="1168" y="45" text-anchor="end">VL53L0X  /  RATE</text>
+  <path d="M32 73H1168M32 506H1168" stroke="#29435e" stroke-width="2"/>
+  <rect x="32" y="97" width="1136" height="91" rx="14" fill="#152b44" stroke="#34516e"/>
+  <text x="60" y="151" class="label">校准参数</text>
+  <text x="204" y="153" class="value">1093</text>
+  <text x="348" y="149" class="mono">Q16.16</text>
+  <text x="505" y="150" class="note">1093 = 136 × 8 + 5</text>
+  <g transform="translate(782 115)">
+    <rect width="261" height="54" rx="8" fill="#1b4061"/>
+    <rect x="268" width="90" height="54" rx="8" fill="#134440"/>
+    <text class="mono chip" x="130" y="35" text-anchor="middle" style="letter-spacing:2px">0000000010001000</text>
+    <text class="mono soft" x="313" y="35" text-anchor="middle" style="letter-spacing:3px">101</text>
+  </g>
+  <path d="M309 188V226M891 188V226" stroke="#6386a6" stroke-width="3"/>
+  <path d="M299 220l10 12 10-12M881 220l10 12 10-12" fill="#6386a6"/>
+  <rect x="32" y="234" width="554" height="248" rx="14" fill="#12263d" stroke="#365674"/>
+  <rect x="614" y="234" width="554" height="248" rx="14" fill="#102c36" stroke="#266060"/>
+  <text x="60" y="278" class="label chip">器件补偿</text>
+  <text x="556" y="276" text-anchor="end" class="mono">GAIN = 1000</text>
+  <text x="642" y="278" class="label soft">软件补偿</text>
+  <text x="1138" y="276" text-anchor="end" class="mono">GAIN = 999</text>
+  <text x="60" y="326">寄存器按 Q3.13 存储，舍去低 3 位</text>
+  <text x="642" y="326">软件缓存保留低 3 位，器件寄存器置零</text>
+  <text x="60" y="389" class="value chip">136 × 8 = 1088</text>
+  <text x="642" y="389" class="value soft">1088 + 5 = 1093</text>
+  <text x="60" y="444" class="note">单项读取和 Sigma 计算使用量化后的值。</text>
+  <text x="642" y="444" class="note">计算距离时使用完整的 Q16.16 补偿率。</text>
+  <text x="42" y="550" class="note">批量保存再恢复时，只要器件寄存器与配置匹配，就保留原始值 1093。图中补偿率采用定点编码。</text>
+</svg>

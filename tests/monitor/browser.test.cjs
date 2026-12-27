@@ -248,10 +248,14 @@ async function testEmptyChannel(page) {
     await page.selectOption("#channel", "0");
     await page.evaluate(() => window.emitChunk("sensor=1 failed at single range (rc=-3, ST=-20)\n"));
     await page.waitForFunction(() => document.getElementById("channel").options[1].label.includes("已停止"));
+    await page.waitForSelector("#alert");
+    assert.match(await page.textContent("#alert"), /传感器 1 已停止/);
+    assert.match(await page.textContent("#alert"), /single range/);
     assert.equal(await page.textContent("#note"), "等待传感器 0 的数据。");
+    await page.click("#freeze");
     await page.evaluate(() => window.emitChunk("1,352,352\n"));
     await page.waitForFunction(() => sequence === 1);
-    await page.click("#freeze");
+    assert(await page.isHidden("#alert"));
     assert.match(await page.textContent("#log"), /sensor=1 failed/);
     assert.equal(await page.textContent("#note"), "等待传感器 0 的数据。");
     assert.equal(await page.getAttribute("#note", "data-state"), "");
@@ -279,7 +283,76 @@ async function testEmptyChannel(page) {
     await page.waitForSelector("[data-type=offline]");
 }
 
+async function testStartupFaults(page) {
+    const duplicate = "sensor=1 failed at configuration (duplicate AXI base)\r\n";
+    await page.selectOption("#channel", "0");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await page.evaluate(text => window.emitChunk(text), duplicate);
+    await page.waitForSelector("#alert");
+    assert.match(await page.textContent("#alert"), /测距程序已停止/);
+    assert.match(await page.textContent("#alert"), /AXI 基地址重复/);
+    assert.match(await page.textContent("#note"), /传感器 0 已停止/);
+    assert(await page.evaluate(() => !document.querySelector("details").open &&
+        document.documentElement.scrollWidth <= 378));
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",1,,,,failed,configuration (duplicate AXI base),,,"
+    ]);
+
+    // Clearing the recording cannot restart a halted board.
+    await page.click("#reset");
+    assert(await page.isVisible("#alert"));
+    assert(await page.isDisabled("#save"));
+    await receive(page, "0,111,111\n1,222,222\n", "#raw", "111");
+    assert(await page.isHidden("#alert"));
+    await page.click("#freeze");
+    await page.evaluate(() => window.emitChunk("sensor=1 failed at filter configuration\n"));
+    await page.waitForSelector("#alert");
+    assert.match(await page.textContent("#alert"), /传感器 1.*滤波/);
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.equal(await page.textContent("#count"), "1");
+    await page.selectOption("#channel", "1");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.match(await page.textContent("#note"), /已停止/);
+    await page.evaluate(() => window.emitChunk("sensor=0 ready ID=0xEE recovered=0\n"));
+    await page.waitForSelector("#alert", {state:"hidden"});
+    assert.equal(await page.textContent("#note"), "等待传感器 1 的数据。");
+    assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, "1,260,261\nDistance: 125 mm\n", "#raw", "260");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MM", "MM"]);
+    await page.selectOption("#channel", "0");
+    assert.equal(await page.textContent("#raw"), "125");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MM", "MM"]);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, "1,0,111,111,0,,,,,", "2,1,222,222,0,,,,,",
+        ",1,,,,failed,filter configuration,,,", ",0,,,,ready,,,,0",
+        "3,1,260,261,0,resume,,,,", "4,0,125,125,0,resume,,,,"
+    ]);
+
+    await page.selectOption("#channel", "1");
+    await page.evaluate(text => window.emitChunk(text), duplicate);
+    await page.waitForSelector("#alert");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    assert(await page.isHidden("#alert"));
+    await page.evaluate(() => window.emitChunk("sensor=0 failed at model ID (rc=-3, ST=-20)\n"));
+    await page.waitForSelector("#alert");
+    assert.match(await page.textContent("#alert"), /传感器 0 已停止/);
+    assert.equal(await page.textContent("#note"), "等待传感器 1 的数据。");
+    await receive(page, "1,340,340\n", "#raw", "340");
+    assert(await page.isVisible("#alert"));
+    await page.evaluate(() => window.emitChunk("sensor=0 ready ID=0xEE recovered=0\n"));
+    await page.waitForSelector("#alert", {state:"hidden"});
+    assert.equal(await page.textContent("#raw"), "340");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testFirmwareTrace(page, filename) {
+    await page.selectOption("#channel", "0");
     const trace = fs.readFileSync(filename, "ascii");
     await page.click("#connect");
     await page.waitForSelector("[data-type=live]");
@@ -328,9 +401,10 @@ async function main() {
         await testTerminalFailure(page);
         await testPausedRecovery(page);
         await testEmptyChannel(page);
+        await testStartupFaults(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, reconnect");
     } finally {
         await browser.close();
     }

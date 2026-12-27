@@ -10,6 +10,8 @@ static u32 regs[24], outcome;
 static unsigned commands, recoveries, writes, rx_reads, busy_reads;
 static int drop_tx;
 static unsigned drop_tx_write, restore_mask, corrupt_restore_at;
+static unsigned snapshot_reads, corrupt_snapshot_at;
+static u32 snapshot_flip;
 static IrqTransfer *irq_bus;
 static unsigned sleeps;
 static int complete_while_masked;
@@ -25,6 +27,7 @@ static void reset(void)
     outcome = 2U;
     drop_tx = 0;
     drop_tx_write = restore_mask = corrupt_restore_at = 0;
+    snapshot_reads = corrupt_snapshot_at = snapshot_flip = 0;
     irq_bus = NULL;
     sleeps = 0;
     complete_while_masked = 0;
@@ -44,6 +47,10 @@ u32 Xil_In32(UINTPTR address)
     assert(offset < sizeof regs && offset % 4U == 0U);
     if (offset >= 0x50U)
         ++rx_reads;
+    if (offset >= 0x40U && offset < 0x50U && !writes) {
+        if (++snapshot_reads == corrupt_snapshot_at)
+            return REG(offset) ^ snapshot_flip;
+    }
     /* Two four-word patterns and four restore writes must precede verification. */
     if (offset >= 0x40U && offset < 0x50U && writes == 12U) {
         restore_mask |= 1U << ((offset - 0x40U) / 4U);
@@ -145,6 +152,19 @@ static void test_selftest(void)
     drop_tx = 1;
     assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_FAILURE);
     assert(!memcmp(saved, regs, sizeof saved) && !commands && !recoveries);
+
+    /* A bad snapshot cannot be detected by checking restoration against
+     * that same snapshot. Flip each bit in each of the two TX reads. */
+    for (unsigned n = 1; n <= 8; ++n) {
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            reset();
+            memcpy(regs, saved, sizeof saved);
+            corrupt_snapshot_at = n;
+            snapshot_flip = 1U << bit;
+            assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_FAILURE);
+            assert(snapshot_reads >= n && !writes && !memcmp(saved, regs, sizeof saved));
+        }
+    }
 
     /* Drop one write at a time. Even a failed pattern comparison must
      * still restore and verify all words, including those after a fault. */
@@ -290,6 +310,6 @@ int main(void)
     test_completion();
     test_errors();
     test_irq_demo();
-    puts("PASS: AXI driver bounds, 1..16 bytes, TX restore, asynchronous completion, IRQ and recovery");
+    puts("PASS: AXI driver bounds, 1..16 bytes, TX snapshot and restore, asynchronous completion, IRQ and recovery");
     return 0;
 }

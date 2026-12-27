@@ -80,6 +80,15 @@ def ranging_tests(cc, objects):
     save_profile(run_app("app_xtalk", "-include", header, "-DWYF_MODE=WYF_XTALK",
                          "-DWYF_XTALK_MM=600"), b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
     dual = ["-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U"]
+    # Match the two terminal messages handled by the serial monitor.
+    duplicate = run_app("app_duplicate", "-DTEST_DUPLICATE_BASE",
+                        "-DWYF_SECOND_BASEADDR=XPAR_I2C_WYF_0_S00_AXI_BASEADDR")
+    if duplicate != b"sensor=1 failed at configuration (duplicate AXI base)\r\n":
+        raise RuntimeError(f"Unexpected duplicate address report: {duplicate!r}")
+    invalid_filter = run_app("app_filter", *dual, "-DTEST_INVALID_FILTER", "-DWYF_FILTER_WINDOW=4")
+    if invalid_filter != b"sensor=0 failed at filter configuration\r\n":
+        raise RuntimeError(f"Unexpected median filter report: {invalid_filter!r}")
+    print("PASS: duplicate AXI base and even median window stop the app before sampling")
     trace = run_app("app_range", *dual)
     # The fixture checks the delay passed to usleep each round. The default
     # and a compound macro must both yield 100000 us and identical UART data.

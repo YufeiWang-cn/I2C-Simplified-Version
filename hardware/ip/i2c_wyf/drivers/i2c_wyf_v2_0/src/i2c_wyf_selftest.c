@@ -10,10 +10,16 @@ XStatus I2C_WYF_Reg_SelfTest(void *baseaddr_p)
         (I2C_WYF_mReadReg(base, I2C_WYF_STATUS) & I2C_WYF_BUSY_MASK))
         return XST_FAILURE;
 
-    /* Only touch TX. Distinct patterns expose aliased words, and both
-     * polarities expose stuck bits. Restore even after a failed comparison. */
+    /* Verify every saved word before overwriting any of them. A transient
+     * read error would otherwise be written back as the "original" value. */
     for (u32 i = 0; i < I2C_WYF_MAX_BYTES; i += 4U)
         saved[i / 4U] = I2C_WYF_mReadReg(base, I2C_WYF_TX_BUFFER + i);
+    for (u32 i = 0; i < I2C_WYF_MAX_BYTES; i += 4U)
+        if (I2C_WYF_mReadReg(base, I2C_WYF_TX_BUFFER + i) != saved[i / 4U])
+            return XST_FAILURE;
+
+    /* Distinct patterns expose aliased words, and both polarities expose
+     * stuck bits. Restore even after a failed pattern comparison. */
     for (u32 pass = 0; pass < 2; ++pass) {
         u32 pattern = pass ? 0x5AA55AA5U : 0xA55AA55AU;
         for (u32 i = 0; i < I2C_WYF_MAX_BYTES; i += 4U)

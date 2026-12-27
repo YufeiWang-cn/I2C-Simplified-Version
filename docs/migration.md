@@ -1,17 +1,29 @@
 # 工程迁移
 
-## 从 v2.0.3 升级到 v2.0.4
+## 从 v2.0.4 升级到 v2.0.5
 
-**原硬件可以沿用。** [IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 4。IP 接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE` 和串口格式均未改变。硬件配置相同的 v2.0.3 工程可以沿用比特流与 XSA。
+[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 5。接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE`、串口格式和 CSV 列均未改变。硬件配置相同时可以继续使用 v2.0.4 的比特流与 XSA。
 
 | 已有工程 | 需要更新的内容 |
 | --- | --- |
-| 测距或校准 | 替换 [ST 核心](../third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾使用表达式定义校准阈值，请核对阈值和此前的标定结果。保存的参数不会自动重算 |
-| BSP 自检 | 在 Vivado 刷新 IP 目录。确认 Vitis 使用[新版驱动源码](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)，重新生成并编译 BSP，再清理并重建应用。若手动导入驱动，请同步替换自检文件，避免工程仍链接旧副本 |
-| JTAG 自检 | 在独占 AXI 主机且控制器空闲时，重新加载[新版 Tcl 脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。恢复后会读回 TX0，失败时先检查报错和寄存器内容 |
-| PC 监视器 | 先导出记录，替换整个 [tools/monitor](../tools/monitor) 并刷新。页眉应显示 `v2.0.4`。两路设备消息都可在下方展开查看 |
+| 测距与校准 | 替换 [ST 核心](../third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾将单项读回值写回配置，低 3 位无法从寄存器反推，请优先使用原始校准记录 |
+| 直接调用 ST API | 需要保存和恢复参数时，成对使用 `VL53L0X_GetDeviceParameters` 和 `VL53L0X_SetDeviceParameters`。查看芯片实际采用的串扰率时，使用[单项查询](calibration.md#非默认线性增益下的串扰补偿)。定时连续模式下，振荡校准值为 0 时按原始毫秒数读取测量周期 |
+| BSP 自检 | 刷新 Vivado 的 IP 目录，确认 Vitis 使用[新版驱动](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)。重新生成并编译 BSP，清理并重建应用。手动导入时同步替换 `i2c_wyf_selftest.c` |
+| JTAG 自检 | 重新加载[调试脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。若操作和清理都失败，检查两条错误信息，按提示核实本次创建的事务是否残留 |
+| PC 监视器 | 导出已有记录，替换整个 [tools/monitor](../tools/monitor) 并刷新。确认页眉显示 `v2.0.5`。若看到[启动失败](figures/monitor-startup.png)，修正配置后重新编译、下载程序 |
 
 以下小节保留历史升级步骤。各节所列修订号对应当时的版本。直接升级到当前版本时，使用上表的封装和驱动。
+
+## 从 v2.0.3 升级到 v2.0.4
+
+**原硬件可以沿用。** [IP 封装](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/2dff87f67dd6fa6b84fa15db2fc4b285cc27907f/hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 4。IP 接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE` 和串口格式均未改变。硬件配置相同的 v2.0.3 工程可以沿用比特流与 XSA。
+
+| 已有工程 | 需要更新的内容 |
+| --- | --- |
+| 测距或校准 | 替换 [ST 核心](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/2dff87f67dd6fa6b84fa15db2fc4b285cc27907f/third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾使用表达式定义校准阈值，请核对阈值和此前的标定结果。保存的参数不会自动重算 |
+| BSP 自检 | 在 Vivado 刷新 IP 目录。确认 Vitis 使用[新版驱动源码](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/2dff87f67dd6fa6b84fa15db2fc4b285cc27907f/hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)，重新生成并编译 BSP，再清理并重建应用。若手动导入驱动，请同步替换自检文件，避免工程仍链接旧副本 |
+| JTAG 自检 | 在独占 AXI 主机且控制器空闲时，重新加载[新版 Tcl 脚本](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/2dff87f67dd6fa6b84fa15db2fc4b285cc27907f/hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。恢复后会读回 TX0，失败时先检查报错和寄存器内容 |
+| PC 监视器 | 先导出记录，替换整个 [tools/monitor](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/2dff87f67dd6fa6b84fa15db2fc4b285cc27907f/tools/monitor) 并刷新。页眉应显示 `v2.0.4`。两路设备消息都可在下方展开查看 |
 
 ## 从 v2.0.2 升级到 v2.0.3
 
@@ -41,7 +53,7 @@
 ### 使用 IP 自带示例时
 
 - [AXI 仿真](../hardware/ip/i2c_wyf/example_designs/bfm_design/design.tcl) 在独立仿真文件集中运行自带的 100 MHz 激励。无需额外的厂商 BFM 或生成的地址头文件。
-- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，保存并试写 TX0，检查读回后恢复原值。v2.0.4 还会读回原值，恢复失败时不报告通过。请勿与其他访问同一 IP 的程序并行运行。
+- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，再连续读取 TX0 两次。两次结果不一致时退出，不写 TX0。若一致，试写并检查读回，再恢复和核对原值。若恢复失败，请在下一笔传输前核对 TX0。请勿与其他访问同一 IP 的程序并行运行。
 - 以上两项均为独立的寄存器示例。按[测距上板流程](../README.md#接入开发板)搭建的 PS 工程无需执行这些脚本。
 
 ## 从重构前的目录迁移

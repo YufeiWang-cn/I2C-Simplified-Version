@@ -9,6 +9,24 @@ namespace eval i2c_wyf_debug {
         return [format %08X $value]
     }
 
+    # Keep the first error code and stack when cleanup or restoration also fails.
+    proc report_failure {detail detail_options code result options} {
+        if {$code} {
+            append result "\n$detail"
+        } else {
+            set options $detail_options
+            set result $detail
+        }
+        dict append options -errorinfo "\n$detail"
+        return -options $options $result
+    }
+
+    proc dispose {name {txn ""}} {
+        if {$txn eq ""} {set txn [get_hw_axi_txns -quiet $name]}
+        if {[llength $txn] > 1} {error "Ambiguous AXI transaction: $name"}
+        if {[llength $txn]} {delete_hw_axi_txn $txn}
+    }
+
     proc access {master address {data ""}} {
         # Create a unique transaction, then dispose only of that transaction.
         set name wyf_[pid]_[clock clicks]
@@ -16,17 +34,27 @@ namespace eval i2c_wyf_debug {
             error "AXI transaction name already in use: $name"
         }
         set addr [format %08X $address]
-        if {$data eq ""} {
-            create_hw_axi_txn $name $master -type read -address $addr
-        } else {
-            create_hw_axi_txn $name $master -type write -address $addr -data [word $data]
-        }
-        set txn [get_hw_axi_txns $name]
+        set txn ""
         set code [catch {
+            if {$data eq ""} {
+                create_hw_axi_txn $name $master -type read -address $addr
+            } else {
+                create_hw_axi_txn $name $master -type write -address $addr -data [word $data]
+            }
+            set txn [get_hw_axi_txns $name]
+            if {[llength $txn] != 1} {error "Expected one AXI transaction: $name"}
             run_hw_axi $txn
             if {$data eq ""} {word [get_property DATA $txn]}
         } result options]
-        delete_hw_axi_txn $txn
+        # A failed create/lookup can leave a transaction behind. A failed
+        # delete may already have removed it. Recheck only our exact name.
+        if {[catch {dispose $name $txn} reason cleanup_options]} {
+            set detail "AXI transaction cleanup failed for $name: $reason"
+            if {[catch {dispose $name} retry]} {
+                append detail "\nTransaction $name may remain: $retry"
+            }
+            report_failure $detail $cleanup_options $code $result $options
+        }
         if {$code} {return -options $options $result}
         return $result
     }
@@ -43,6 +71,10 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
     if {$version ne "00020000"} {error "Expected i2c_wyf v2.0, got $version"}
     set addr [expr {$base + 0x40}]
     set saved [i2c_wyf_debug::access $master $addr]
+    set confirmed [i2c_wyf_debug::access $master $addr]
+    if {$saved ne $confirmed} {
+        error "AXI TX0 snapshot mismatch: read $saved then $confirmed, no write issued"
+    }
     set expected ABCD1234
     if {$saved eq $expected} {set expected 5432EDCB}
     set code [catch {
@@ -62,13 +94,8 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
         }
     } restore_result restore_options]
     if {$restore_code} {
-        set detail "AXI TX0 restore failed: $restore_result"
-        if {!$code} {
-            dict append restore_options -errorinfo "\n$detail"
-            return -options $restore_options $detail
-        }
-        append result "\n$detail"
-        dict append options -errorinfo "\n$detail"
+        i2c_wyf_debug::report_failure "AXI TX0 restore failed: $restore_result" \
+            $restore_options $code $result $options
     }
     if {$code} {return -options $options $result}
     puts "PASS i2c_wyf AXI TX0 readback and restore"

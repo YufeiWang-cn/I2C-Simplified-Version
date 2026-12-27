@@ -274,19 +274,24 @@ VL53L0X_Error VL53L0X_GetOffsetCalibrationDataMicroMeter(VL53L0X_DEV Dev,
 	return Status;
 }
 
-/* Commit the pair in one write. Only hardware compensation consumes a
- * nonzero Q3.13 rate. Keep the requested Q16.16 rate for software use. */
+/* Disabled settings can stage a rate. Only active hardware compensation
+ * requires a nonzero value representable by the Q3.13 register. */
+static int valid_xtalk(uint16_t gain, uint8_t enabled, FixPoint1616_t rate)
+{
+	return !enabled || gain != 1000 || (rate >= 8U && rate < (8U << 16));
+}
+
+/* Commit the pair in one write and keep the Q16.16 rate for software. */
 static VL53L0X_Error set_xtalk(VL53L0X_DEV Dev, uint16_t gain,
 		uint8_t enabled, FixPoint1616_t rate)
 {
 	VL53L0X_Error status;
 	uint16_t value = 0;
 
-	if (enabled && gain == 1000) {
-		if (rate < 8U || rate >= (8U << 16))
-			return VL53L0X_ERROR_INVALID_PARAMS;
+	if (!valid_xtalk(gain, enabled, rate))
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	if (enabled && gain == 1000)
 		value = VL53L0X_FIXPOINT1616TOFIXPOINT313(rate);
-	}
 	status = VL53L0X_WrWord(Dev,
 		VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, value);
 	if (status == VL53L0X_ERROR_NONE) {
@@ -428,8 +433,9 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 	 *set first temporary values 9.44MHz * 65536 = 618660 */
 	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, OscFrequencyMHz, 618660);
 
-	/* Set Default XTalkCompensationRateMegaCps to 0  */
+	/* No known requests before the first hardware readback. */
 	VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps, 0);
+	VL53L0X_SETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds, 0);
 
 	/* Get default parameters before writing the initialization sequence. */
 	if (Status != VL53L0X_ERROR_NONE)
@@ -816,10 +822,16 @@ VL53L0X_Error VL53L0X_ResetDevice(VL53L0X_DEV Dev)
 VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 	const VL53L0X_DeviceParameters_t *pDeviceParameters)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
+	VL53L0X_Error Status;
+	uint16_t gain = PALDevDataGet(Dev, LinearityCorrectiveGain);
 	int i;
 	LOG_FUNCTION_START("");
-	Status = VL53L0X_SetDeviceMode(Dev, pDeviceParameters->DeviceMode);
+	/* Reject an invalid pair before changing the mode or timer. */
+	if (!valid_xtalk(gain, pDeviceParameters->XTalkCompensationEnable,
+			pDeviceParameters->XTalkCompensationRateMegaCps))
+		Status = VL53L0X_ERROR_INVALID_PARAMS;
+	else
+		Status = VL53L0X_SetDeviceMode(Dev, pDeviceParameters->DeviceMode);
 
 	if (Status == VL53L0X_ERROR_NONE)
 		Status = VL53L0X_SetInterMeasurementPeriodMilliSeconds(Dev,
@@ -827,7 +839,7 @@ VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 
 
 	if (Status == VL53L0X_ERROR_NONE)
-		Status = set_xtalk(Dev, PALDevDataGet(Dev, LinearityCorrectiveGain),
+		Status = set_xtalk(Dev, gain,
 			pDeviceParameters->XTalkCompensationEnable,
 			pDeviceParameters->XTalkCompensationRateMegaCps);
 
@@ -869,6 +881,8 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 	VL53L0X_DeviceParameters_t *pDeviceParameters)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
+	FixPoint1616_t readback;
+	uint32_t budget_us;
 	int i;
 
 	LOG_FUNCTION_START("");
@@ -880,13 +894,16 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 		&(pDeviceParameters->InterMeasurementPeriodMilliSeconds));
 
 
+	/* Refresh the cache from hardware first. A restorable snapshot needs
+	 * the full configured rate, even when readback lost three low bits. */
 	if (Status == VL53L0X_ERROR_NONE)
-		Status = VL53L0X_GetXTalkCompensationRateMegaCps(Dev,
-			&(pDeviceParameters->XTalkCompensationRateMegaCps));
-
-	if (Status == VL53L0X_ERROR_NONE)
-		Status = VL53L0X_GetXTalkCompensationEnable(Dev,
-			&pDeviceParameters->XTalkCompensationEnable);
+		Status = VL53L0X_GetXTalkCompensationRateMegaCps(Dev, &readback);
+	if (Status == VL53L0X_ERROR_NONE) {
+		VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
+			pDeviceParameters->XTalkCompensationRateMegaCps);
+		VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationEnable,
+			pDeviceParameters->XTalkCompensationEnable);
+	}
 
 
 	if (Status == VL53L0X_ERROR_NONE)
@@ -920,11 +937,13 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 			&(pDeviceParameters->WrapAroundCheckEnable));
 	}
 
-	/* Need to be done at the end as it uses VCSELPulsePeriod */
-	if (Status == VL53L0X_ERROR_NONE) {
-		Status = VL53L0X_GetMeasurementTimingBudgetMicroSeconds(Dev,
-		&(pDeviceParameters->MeasurementTimingBudgetMicroSeconds));
-	}
+	/* Refresh last, after VCSEL settings. Restore the matching request
+	 * rather than a rounded budget that may fall below the minimum. */
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = VL53L0X_GetMeasurementTimingBudgetMicroSeconds(Dev, &budget_us);
+	if (Status == VL53L0X_ERROR_NONE)
+		VL53L0X_GETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
+			pDeviceParameters->MeasurementTimingBudgetMicroSeconds);
 
 	LOG_FUNCTION_END(Status);
 	return Status;
@@ -1409,13 +1428,13 @@ VL53L0X_Error VL53L0X_GetInterMeasurementPeriodMilliSeconds(VL53L0X_DEV Dev,
 	}
 
 	if (Status == VL53L0X_ERROR_NONE) {
-		if (osc_calibrate_val != 0) {
-			*pInterMeasurementPeriodMilliSeconds =
-				IMPeriodMilliSeconds / osc_calibrate_val;
-		}
+		/* Match the setter's unscaled register when calibration is zero. */
+		if (osc_calibrate_val != 0)
+			IMPeriodMilliSeconds /= osc_calibrate_val;
+		*pInterMeasurementPeriodMilliSeconds = IMPeriodMilliSeconds;
 		VL53L0X_SETPARAMETERFIELD(Dev,
 			InterMeasurementPeriodMilliSeconds,
-			*pInterMeasurementPeriodMilliSeconds);
+			IMPeriodMilliSeconds);
 	}
 
 	LOG_FUNCTION_END(Status);

@@ -31,6 +31,13 @@ function sensorEvent(line) {
     return event;
 }
 
+// Unlike an individual sensor failure, these two startup errors make
+// software/apps/ranging/main.c exit before the sampling loop.
+function stopsProgram(frame) {
+    return frame.state === "failed" && (frame.stage === "configuration (duplicate AXI base)" ||
+        frame.stage === "filter configuration");
+}
+
 // The firmware reports samples and sensor state changes on separate lines.
 function parseFrame(line) {
     let m = /^([01]),(\d{1,5}),(\d{1,5})$/.exec(line);
@@ -82,7 +89,8 @@ function createRecording() {
         const history = events[id];
         if (state) {
             // Keep a terminal failure even if this sensor never sends a sample.
-            if (state === "failed" || samples.length) interrupted[id] = true;
+            if (stopsProgram(row)) interrupted.fill(true);
+            else if (state === "failed" || samples.length) interrupted[id] = true;
             history.push(row);
             if (history.length > limit) history.shift();
         } else {

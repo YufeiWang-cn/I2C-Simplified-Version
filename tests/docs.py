@@ -112,12 +112,14 @@ def check_revisions(version, history):
     manifest = (IP / "component.xml").as_posix()
     revision = ET.parse(manifest).findtext(".//{*}coreRevision")
     assert revision and f"rev. {revision} " in read("docs/figures/core.svg")
+    assert re.search(rf"封装修订号[^`。.]*`{revision}`", read("README.md"))
+    assert f"packaging revision `{revision}`" in read("README.en.md")
     guide = read("docs/migration.md")
     sections = guide.split("\n## ")[1:]
     current = sections[0]
     assert current.splitlines()[0].endswith(version)
     assert f"`coreRevision` 为 {revision}" in current
-    for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3")):
+    for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3"), ("v2.0.4", "4")):
         section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
         assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
         ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
@@ -159,11 +161,13 @@ def main():
         assert f"]({REPO}/releases/tag/{version})" in doc
     for asset in (Path("docs/figures/core.svg"), MONITOR / "index.html"):
         assert version + "<" in read(asset), asset
-    for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty"):
+    for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty", "monitor-startup"):
         path = Path(f"docs/figures/{name}.png")
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
         for doc in (zh, en, gallery):
             assert f"figures/{name}.png" in doc, path
+    for doc in (zh, en, gallery, read("docs/calibration.md")):
+        assert "figures/xtalk-rate.svg" in doc
     uart = "sensor,raw_mm,filtered_mm"
     for doc in (zh, en, read(RANGING / "main.c"), read("docs/figures/serial.svg")):
         assert uart in doc

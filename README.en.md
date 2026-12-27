@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.4
+# FPGA I²C Master · VL53L0X ranging v2.0.5
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.4)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.5)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,9 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**What changed in v2.0.4**  Software crosstalk correction now preserves the full rate at non-default linearity gains. Calibration thresholds accept integer expressions. The BSP and JTAG tests verify that TX contents have been restored. An empty monitor channel no longer displays another sensor’s fault.
+**What changed in v2.0.5**  VL53L0X parameter snapshots preserve software precision across gain changes. Hardware Sigma checks use the rate the sensor can apply. The monitor reports startup errors before the first sample. The BSP and JTAG tests now compare two reads of the original TX data before writing any test pattern.
 
-**Upgrading from v2.0.3**  The IP interface remains at `2.0` with packaging revision `4`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core), then clean and rebuild the library and application. For self-tests, refresh the IP catalog, rebuild the BSP and application with the new driver, and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). Export your data before replacing the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
+**Upgrading from v2.0.4**  The IP interface remains at `2.0` with packaging revision `5`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core), then clean and rebuild the library and application. For self-tests, refresh the IP catalog, rebuild the BSP and application with the new driver, and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). Export your data before replacing the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -127,7 +127,9 @@ Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web
 
 Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart. A duplicate base address or invalid filter configuration only reports a stage, leaving `rc` and `st` blank. An invalid line with status zero is excluded from the samples and CSV.
 
-A new serial session selects the first channel that sends a sample. Clearing or reconnecting immediately resets the counters and distance fields. Clearing the log also discards any partial line. A channel reporting `failed at` keeps its history but hides the old distance. The other channel remains available. A new `ready` message or sample clears the fault. The graph breaks at invalid samples and across failures. [See the simulated fault screen](docs/figures/monitor-fault.png).
+A new serial session selects the first channel that sends a sample. Clearing the log discards any partial line and resets the counters and distance fields. While connected, unresolved faults stay visible. A [single sensor failure](docs/figures/monitor-fault.png) hides that sensor’s old distance. The other sensor can keep sampling. If the failed channel is not selected, a banner identifies it.
+
+A duplicate AXI base or an invalid filter configuration stops the program. The [startup warning](docs/figures/monitor-startup.png) stays visible with the log collapsed and both old readings disappear. Fix the configuration, rebuild and restart. Each channel needs its own new valid sample to display a distance. Within a recording, the CSV logs the original failure once and marks the first subsequent sample on each channel with `resume`.
 
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
@@ -141,7 +143,11 @@ For offset calibration select `WYF_OFFSET` and position a white target at the co
 
 Grey-target calibration averages the effective SPAD counts in Q8.8 and rounds once. The new `xtalk_q16` rate must be in `8..524287` before it can be written to the Q3.13 register. Zero is reserved for disabling compensation in a saved profile. See the [ST API product brief](https://www.st.com/resource/en/data_brief/stsw-img005.pdf).
 
-The application uses the default linearity gain of 1000. At this gain the sensor applies any enabled crosstalk compensation. With a custom gain and compensation enabled, the [software calculation](docs/figures/compensation.svg) uses 64-bit intermediates. A nonpositive residual signal or a result outside the 16-bit range invalidates the sample. The filter skips it.
+The application uses a default linearity gain of 1000. At this gain the sensor applies enabled crosstalk compensation. With a custom gain and compensation enabled, the [software calculation](docs/figures/compensation.svg) uses 64-bit intermediates. A nonpositive residual signal or a result outside the 16-bit range invalidates the sample. The filter skips it.
+
+The [rate diagram](docs/figures/xtalk-rate.svg) shows why the individual rate query and a parameter snapshot may differ. At gain 1000, a Q16.16 input of 1093 maps to 136 in Q3.13. The individual query and Sigma calculation use 1088 in Q16.16. When the register matches the configuration, `VL53L0X_GetDeviceParameters` retains 1093 for later software correction. The setter rejects an invalid enabled hardware rate before changing the mode or timer. The timed continuous mode now reads the unscaled period when the oscillator calibration is zero. This timer is independent of `WYF_SAMPLE_GAP_MS`.
+
+The measurement timing budget is a separate setting. In the model a 20,000 µs request reads back as 19,981 µs, below the minimum accepted input. A snapshot retains the requested budget when it matches the current sequence and timeout register. Use a snapshot to restore settings.
 
 ## Register reference
 

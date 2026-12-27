@@ -64,6 +64,15 @@ int main(void)
 #if WYF_MODE != WYF_RANGE
     assert(ranging_main() == 0);
     assert(sensor.starts == 50);
+#elif defined(TEST_DUPLICATE_BASE) || defined(TEST_INVALID_FILTER)
+    assert(ranging_main() == 1);
+    assert(!rounds && !sensor.starts && !sensor_b.starts);
+    assert(!sensor_b.reads && !sensor_b.writes);
+#ifdef TEST_DUPLICATE_BASE
+    assert(!sensor.reads && !sensor.writes);
+#else
+    assert(sensor.reads && sensor.writes); /* Channel 0 opened before filter setup. */
+#endif
 #else
     sensor.probe_error = I2C_WYF_BUS_TIMEOUT;
     sensor.apply_offset = 1;

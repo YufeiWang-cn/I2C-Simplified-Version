@@ -146,6 +146,36 @@ select,
   font-size: 14px;
 }
 
+/* Startup errors and failures on the other channel remain visible even
+   when the device log is closed. */
+#alert:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  color: #ffca76;
+  background: #2a2424;
+  border: 1px solid #765236;
+  border-left: 4px solid currentColor;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+#alert svg {
+  flex: none;
+}
+
+#alert strong {
+  font-size: 16px;
+}
+
+#alert p {
+  color: #f2dcc2;
+  font-size: 14px;
+  margin-top: 3px;
+}
+
 /* Sample summary */
 .stats {
   display: grid;

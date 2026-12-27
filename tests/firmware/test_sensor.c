@@ -371,7 +371,7 @@ static void test_xtalk_gain_switch(void)
     static const uint16_t spads[] = {384, 384, 768, 384, 384};
     VL53L0X_Context ctx;
     VL53L0X_RangingMeasurementData_t result = {0};
-    VL53L0X_DeviceParameters_t params;
+    VL53L0X_DeviceParameters_t params = {0};
     FixPoint1616_t rate;
     uint8_t enabled;
     sensor_reset();
@@ -475,7 +475,7 @@ static void test_xtalk_parameter_restore(void)
 {
     const VL53L0X_Profile saved = {7, 0, 0, 32768};
     VL53L0X_Context ctx;
-    VL53L0X_DeviceParameters_t on, off;
+    VL53L0X_DeviceParameters_t on = {0}, off = {0};
     sensor_reset();
     assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
     assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
@@ -503,6 +503,176 @@ static void test_xtalk_parameter_restore(void)
     assert(VL53L0X_SetDeviceParameters(&ctx.dev, &off) == VL53L0X_ERROR_INVALID_PARAMS);
     assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable && !word(0x20));
     assert(!sensor.nonzero_xtalk_writes);
+}
+
+static void test_xtalk_snapshot(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 1093};
+    static const uint16_t shots[] = {4, 100, 4, 100};
+    static const uint16_t spads[] = {30 * 256, 30 * 256, 30 * 256, 30 * 256};
+    VL53L0X_DeviceParameters_t snapshot = {0};
+    VL53L0X_Context ctx;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    sensor.samples = shots;
+    sensor.sample_spads_q8 = spads;
+    sensor.sample_count = 4;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        VL53L0X_Reading reading = {0};
+        assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+        /* 1093 * 30 exceeds 0.5 MCPS, but the hardware rate 1088 * 30
+         * would leave a positive residual and produce a false 1024 mm. */
+        sensor.signal = 64;
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+        assert(ctx.range_status == 2 && !reading.raw_mm);
+        sensor.signal = 68;
+        assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 1718);
+        assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+        if (pass == 0) {
+            assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+            assert(snapshot.XTalkCompensationEnable && snapshot.XTalkCompensationRateMegaCps == 1093);
+            assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+            assert(word(0x20) == 136);
+        }
+    }
+
+    /* A snapshot must also notice an external change or disable. */
+    sensor.regs[0][0x21] = 137;
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(snapshot.XTalkCompensationEnable && snapshot.XTalkCompensationRateMegaCps == 1096);
+    sensor.regs[0][0x21] = 0;
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(!snapshot.XTalkCompensationEnable && snapshot.XTalkCompensationRateMegaCps == 1096);
+}
+
+static void test_applied_xtalk_rate(void)
+{
+    const uint32_t rates[] = {1088, 1093};
+    for (unsigned i = 0; i < sizeof rates / sizeof rates[0]; ++i) {
+        const VL53L0X_Profile saved = {7, 0, 0, rates[i]};
+        VL53L0X_Context ctx;
+        VL53L0X_RangingMeasurementData_t result = {0};
+        FixPoint1616_t rate;
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+        assert(word(0x20) == 136);
+        sensor.distance_mm = 100;
+        sensor.signal = 32;
+        sensor.ambient = 439;
+        /* Identical hardware compensation must give the same Sigma result
+         * on either side of a readback, regardless of the three low bits. */
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            if (pass) {
+                assert(VL53L0X_GetXTalkCompensationRateMegaCps(&ctx.dev, &rate) == 0);
+                assert(rate == 1088);
+            }
+            assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+            assert(result.RangeStatus == 1 && ctx.dev.Data.SigmaEstimate == 1180000);
+            assert(VL53L0X_get_total_xtalk_rate(&ctx.dev, &result, &rate) == 0);
+            assert(rate == 1088 * 32);
+            assert(VL53L0X_get_total_signal_rate(&ctx.dev, &result, &rate) == 0);
+            assert(rate == (1U << 14) + 1088 * 32);
+        }
+        assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+        assert(VL53L0X_get_total_xtalk_rate(&ctx.dev, &result, &rate) == 0);
+        assert(rate == rates[i] * 32);
+        assert(VL53L0X_get_total_signal_rate(&ctx.dev, &result, &rate) == 0);
+        assert(rate == (1U << 14) + rates[i] * 32);
+    }
+}
+
+static void test_intermeasurement_period(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 0};
+    for (unsigned osc = 0; osc <= 2; osc += 2) {
+        VL53L0X_Context ctx;
+        VL53L0X_DeviceParameters_t snapshot = {0};
+        uint32_t period = 456;
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+        sensor.regs[0][VL53L0X_REG_OSC_CALIBRATE_VAL] = 0;
+        sensor.regs[0][VL53L0X_REG_OSC_CALIBRATE_VAL + 1] = (uint8_t)osc;
+        assert(VL53L0X_SetInterMeasurementPeriodMilliSeconds(&ctx.dev, 123) == 0);
+        assert(VL53L0X_GetInterMeasurementPeriodMilliSeconds(&ctx.dev, &period) == 0);
+        assert(period == 123 && ctx.dev.Data.CurrentParameters.InterMeasurementPeriodMilliSeconds == 123);
+        snapshot.InterMeasurementPeriodMilliSeconds = 789;
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(snapshot.InterMeasurementPeriodMilliSeconds == 123);
+        assert(VL53L0X_SetInterMeasurementPeriodMilliSeconds(&ctx.dev, 0) == 0);
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(!word(4) && word(6) == (osc ? 246U : 123U));
+    }
+}
+
+static void test_budget_snapshot(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 0};
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t snapshot = {0};
+    VL53L0X_Reading reading = {0};
+    uint32_t actual;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    sensor.distance_mm = 100;
+    sensor.signal = 32;
+    sensor.ambient = 71;
+    /* A rounded 32908 us budget previously moved this sample across
+     * the 18 mm Sigma limit when restoring identical register values. */
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        assert(VL53L0X_Sample(&ctx, &reading) == 0);
+        assert(reading.raw_mm == 100 && ctx.dev.Data.SigmaEstimate == 1173000);
+        assert(word(0x71) == 0x028a);
+        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+        assert(actual == 32908);
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    }
+
+    /* Discard the request if an external write changes the final timeout. */
+    ++sensor.regs[0][0x72];
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+    assert(actual > 32908 && actual != 33000);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == actual);
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(word(0x71) == 0x028b);
+
+    /* A 20 ms request rounds below the legal input minimum. */
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+    assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+    assert(actual == 19981 && word(0x71) == 0x00d5);
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, actual) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 20000);
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 33000) == 0);
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(word(0x71) == 0x00d5);
+}
+
+static void test_invalid_batch(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 1093};
+    const uint32_t invalid[] = {0, 7, 524288, 524296};
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t request = {0};
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &request) == 0);
+    request.DeviceMode = VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING;
+    request.InterMeasurementPeriodMilliSeconds = 123;
+    request.XTalkCompensationEnable = 1;
+    unsigned reads = sensor.reads, writes = sensor.writes;
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        request.XTalkCompensationRateMegaCps = invalid[i];
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &request) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.reads == reads && sensor.writes == writes);
+        assert(ctx.dev.Data.CurrentParameters.DeviceMode == VL53L0X_DEVICEMODE_SINGLE_RANGING);
+        assert(!ctx.dev.Data.CurrentParameters.InterMeasurementPeriodMilliSeconds);
+        assert(ctx.dev.Data.CurrentParameters.XTalkCompensationRateMegaCps == saved.xtalk_q16);
+        assert(ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+        assert(!word(4) && !word(6) && word(0x20) == 136);
+    }
 }
 
 static void test_init_errors(void)
@@ -999,6 +1169,11 @@ int main(void)
     test_xtalk_gain_switch();
     test_xtalk_register();
     test_xtalk_parameter_restore();
+    test_xtalk_snapshot();
+    test_applied_xtalk_rate();
+    test_intermeasurement_period();
+    test_budget_snapshot();
+    test_invalid_batch();
     test_init_errors();
     test_calibration_quality();
     test_reference_and_poll_limits();

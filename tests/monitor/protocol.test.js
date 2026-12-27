@@ -93,6 +93,28 @@ function testRetention() {
     assert.equal(recording.rows().length, 10000);
 }
 
+function testProgramStop() {
+    for (const stage of ["configuration (duplicate AXI base)", "filter configuration"]) {
+        const recording = createRecording();
+        const add = line => recording.add(parseFrame(line));
+        add("0,100,100");
+        add("1,300,300");
+        add("sensor=1 failed at " + stage);
+        assert.equal(add("sensor=0 invalid RangeStatus=0"), null);
+        assert.equal(add("Distance: 101 mm").breakBefore, true);
+        assert.equal(add("1,301,301").breakBefore, true);
+        assert.equal(add("0,102,102").breakBefore, false);
+        assert.deepEqual(toCsv(recording.rows()).trim().split("\r\n").slice(-4), [
+            ",1,,,,failed," + stage + ",,,",
+            "3,0,101,101,0,resume,,,,", "4,1,301,301,0,resume,,,,", "5,0,102,102,0,,,,,"
+        ]);
+    }
+    const recording = createRecording();
+    recording.add(parseFrame("sensor=1 failed at configuration"));
+    assert.equal(recording.add(parseFrame("0,102,102")).breakBefore, false);
+}
+
 testEvents();
 testRetention();
+testProgramStop();
 console.log("PASS: serial framing, partial reset, event CSV, recovery, retention and legacy samples");

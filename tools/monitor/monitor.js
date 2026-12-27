@@ -10,11 +10,34 @@ let pendingFrame = false;
 let selectFirst = false;
 let stopDemo = null;
 let session = null;
+let startupFailure = null;
 
 function mode(label, type) {
     $("mode").textContent = label;
     $("mode").dataset.type = type;
     updateNote();
+}
+
+function updateAlert(selected, source) {
+    const alert = $("alert");
+    const other = 1 - selected;
+    const failed = sensorStates[other]?.state === "failed";
+    alert.hidden = source !== "live" || (!startupFailure && !failed);
+    if (alert.hidden) return;
+
+    let title, detail;
+    if (startupFailure) {
+        title = "测距程序已停止";
+        detail = startupFailure.stage === "filter configuration"
+            ? `传感器 ${startupFailure.id} 的滤波配置无效。请检查滤波参数，重新编译并启动程序。`
+            : "两路传感器的 AXI 基地址重复。请核对 WYF_SECOND_BASEADDR，重新编译并启动程序。";
+    } else {
+        title = `传感器 ${other} 已停止`;
+        detail = sensorStates[other].line;
+    }
+    // Keep the live region quiet while the unaffected channel keeps sampling.
+    if ($("alert-title").textContent !== title) $("alert-title").textContent = title;
+    if ($("alert-detail").textContent !== detail) $("alert-detail").textContent = detail;
 }
 
 function updateNote() {
@@ -24,12 +47,18 @@ function updateNote() {
     const last = rows[rows.length - 1];
     const source = $("mode").dataset.type;
     const note = $("note");
+    updateAlert(id, source);
     note.dataset.state = source === "offline" ? "" : sensor?.state ?? "";
     if (source === "offline") note.textContent = messages[messages.length - 1];
+    else if (startupFailure) {
+        note.dataset.state = "failed";
+        note.textContent = `传感器 ${id} 已停止，等待测距程序重新启动。`;
+    }
     else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (sensor?.state === "ready") note.textContent = `传感器 ${id} 已就绪，等待采样。`;
     // The global UART log can contain messages from the other channel.
-    else if (source === "live" && !last) note.textContent = `等待传感器 ${id} 的数据。`;
+    else if (source === "live" && (!last || sensor?.state === "waiting"))
+        note.textContent = `等待传感器 ${id} 的数据。`;
     else if (source === "live") {
         note.textContent = last.raw === null
             ? `传感器 ${id} 样本无效 · RangeStatus=${last.status}`
@@ -60,6 +89,14 @@ function accept(line) {
     const sample = recording.add(parseFrame(line));
     if (!sample) return log(line);
     $("save").disabled = false;
+    if (stopsProgram(sample)) {
+        startupFailure = sample;
+        // Keep both channels' history, but neither old distance is current.
+        // Only a new sample on that channel may clear this guard.
+        sensorStates.forEach((_, id) => setSensorState(id, {state: "waiting"}));
+        return log(line);
+    }
+    startupFailure = null;
     if (sample.state) {
         setSensorState(sample.id, {state: sample.state, line});
         return log(line);
@@ -74,7 +111,7 @@ function accept(line) {
     if (sample.raw === null) log(line);
     // Events update the note immediately via log(). Valid samples must also
     // clear stale alerts while the chart and statistics remain frozen.
-    else if (paused && sample.id === Number($("channel").value)) updateNote();
+    else if (paused) updateNote();
     schedule();
 }
 
@@ -113,7 +150,10 @@ function pause(value) {
 
 function reset() {
     session?.discardPartial();
-    if (!session) sensorStates.forEach((_, id) => setSensorState(id, null));
+    if (!session) {
+        startupFailure = null;
+        sensorStates.forEach((_, id) => setSensorState(id, null));
+    }
     recording = createRecording();
     messages.length = 0;
     sequence = 0;

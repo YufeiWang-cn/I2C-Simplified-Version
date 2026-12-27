@@ -71,14 +71,26 @@ set txns [dict create unrelated {}]
 proc get_hw_axis {args} {return [lindex $args end]}
 proc get_hw_axi_txns {args} {
     if {[llength $args] == 1 && [lindex $args 0] eq "-quiet"} {return [dict keys $::txns]}
+    if {$::mode eq "lookup_failed" && [llength $args] == 1} {return {}}
     return [dict keys $::txns [lindex $args end]]
 }
 proc create_hw_axi_txn {name master args} {
     check {$master eq "hw_axi_1" && ![dict exists $::txns $name]} "Invalid AXI transaction"
     dict set ::txns $name $args
+    if {$::mode eq "partial_create"} {error "Create failed after allocating"}
 }
 proc delete_hw_axi_txn {name} {
     check {$name ne "unrelated" && [dict exists $::txns $name]} "Deleting an unrelated transaction"
+    # Fail cleanup of the pattern read only. A timeout may happen before
+    # or after removal, and hardware transfer failure can coincide with it.
+    if {$::writes == 1 && [dict get $::txns $name -type] eq "read" &&
+        $::mode in {cleanup_only cleanup_after stuck_cleanup read_cleanup triple_fault}} {
+        incr ::cleanup_attempts
+        if {$::mode eq "cleanup_after"} {dict unset ::txns $name}
+        if {$::cleanup_attempts == 1 || $::mode eq "stuck_cleanup"} {
+            error "Delete timeout" {} {AXI DELETE}
+        }
+    }
     dict unset ::txns $name
 }
 proc run_hw_axi {name} {
@@ -89,7 +101,7 @@ proc run_hw_axi {name} {
         incr ::writes
         if {$::writes == 2} {
             switch -- $::mode {
-                drop_restore - double_fault {return}
+                drop_restore - double_fault - triple_fault {return}
                 failed_restore_write {error "Write timeout"}
             }
         }
@@ -100,12 +112,21 @@ proc run_hw_axi {name} {
     } else {
         check {$addr eq "43C00040"} "Unexpected read address"
         set ::response $::tx
-        if {$::writes == 1} {
+        if {!$::writes} {
+            incr ::snapshot_reads
+            if {($::mode eq "bad_first" && $::snapshot_reads == 1) ||
+                ($::mode eq "bad_second" && $::snapshot_reads == 2)} {
+                set ::response 12345679
+            }
+            if {$::mode eq "failed_second" && $::snapshot_reads == 2} {error "Snapshot timeout"}
+        } elseif {$::writes == 1} {
             switch -- $::mode {
                 lowercase {set ::response [string tolower $::tx]}
                 mismatch {set ::response DEADBEEF}
                 unknown {set ::response "abcdX234"}
-                failed_read - double_fault {error "Transport failure" {} {AXI READ}}
+                failed_read - double_fault - read_cleanup - triple_fault {
+                    error "Transport failure" {} {AXI READ}
+                }
             }
         } elseif {$::writes == 2} {
             incr ::restore_reads
@@ -120,6 +141,16 @@ proc get_property {key obj} {
 }
 source $hw_test_file
 foreach {mode failure} {
+    bad_first {AXI TX0 snapshot mismatch*}
+    bad_second {AXI TX0 snapshot mismatch*}
+    failed_second {Snapshot timeout}
+    partial_create {Create failed after allocating}
+    lookup_failed {Expected one AXI transaction*}
+    cleanup_only {AXI transaction cleanup failed*Delete timeout}
+    cleanup_after {AXI transaction cleanup failed*Delete timeout}
+    stuck_cleanup {AXI transaction cleanup failed*Delete timeout*may remain*}
+    read_cleanup {Transport failure*AXI transaction cleanup failed*Delete timeout}
+    triple_fault {Transport failure*AXI transaction cleanup failed*Delete timeout*AXI TX0 restore failed*}
     drop_restore {AXI TX0 restore failed: expected 12345678, got ABCD1234}
     failed_restore_write {AXI TX0 restore failed: Write timeout}
     failed_restore_read {AXI TX0 restore failed: Read timeout}
@@ -131,19 +162,36 @@ foreach {mode failure} {
     set tx 12345678
     set writes 0
     set restore_reads 0
+    set snapshot_reads 0
+    set cleanup_attempts 0
     set code [catch {i2c_wyf_hw_test $base} result options]
     check {$code == ($failure ne "")} "Unexpected result for $mode: $result"
     if {$code} {check {[string match $failure $result]} "Wrong error: $result"}
     if {[string match "*restore failed*" $failure]} {
         check {[string match "*AXI TX0 restore failed*" [dict get $options -errorinfo]]} "Missing restore error"
     }
-    if {$mode eq "double_fault"} {
+    if {$mode in {double_fault read_cleanup triple_fault}} {
         check {[dict get $options -errorcode] eq "AXI READ"} "Original error lost"
     }
-    set lost [expr {$mode in {drop_restore failed_restore_write double_fault}}]
+    if {[string match "*cleanup failed*" $failure]} {
+        check {[string match "*AXI transaction cleanup failed*" [dict get $options -errorinfo]]} "Missing cleanup error"
+        check {$cleanup_attempts == ($mode eq "cleanup_after" ? 1 : 2)} "Wrong cleanup count"
+        if {$mode ni {read_cleanup triple_fault}} {
+            check {[dict get $options -errorcode] eq "AXI DELETE"} "Cleanup error lost"
+        }
+    }
+    if {$mode eq "stuck_cleanup"} {
+        set leaked [dict keys $txns wyf_*]
+        check {[llength $leaked] == 1 && [string first $leaked $result] >= 0} "Missing transaction name"
+        dict unset txns $leaked
+    }
+    set lost [expr {$mode in {drop_restore failed_restore_write double_fault triple_fault}}]
     check {$tx eq ($lost ? "ABCD1234" : "12345678")} "Unexpected TX0 for $mode"
-    check {$writes == ($mode eq "wrong_version" ? 0 : 2)} "Wrong write count for $mode"
-    check {$restore_reads == ($mode ni {wrong_version failed_restore_write})} "Wrong restore verification for $mode"
+    set no_snapshot [expr {$mode in {wrong_version partial_create lookup_failed}}]
+    set no_write [expr {$no_snapshot || $mode in {bad_first bad_second failed_second}}]
+    check {$snapshot_reads == ($no_snapshot ? 0 : 2)} "Wrong snapshot read count for $mode"
+    check {$writes == ($no_write ? 0 : 2)} "Wrong write count for $mode"
+    check {$restore_reads == (!$no_write && $mode ne "failed_restore_write")} "Wrong restore verification for $mode"
     check {[dict keys $txns] eq "unrelated"} "Transaction leaked or removed"
 }
-puts "PASS: Vivado example paths, BFM sources, AXI TX0 restore and fault handling"
+puts "PASS: Vivado example paths, BFM sources, AXI TX0 snapshot, restore and transaction cleanup"

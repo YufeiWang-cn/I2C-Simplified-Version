@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.4
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.5
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.4 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.4)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.5 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.5)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,17 +36,17 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-### v2.0.4 更新要点
+### v2.0.5 更新要点
 
-本版修复了非默认线性增益下的串扰计算。校准参数使用整数表达式时，筛选范围也与直接填数值一致。自检在恢复 TX 后会读回原值，监视器只在图下显示所选通道的状态。
+修复了三类容易被忽略的问题。保存再恢复 VL53L0X 参数时，软件补偿保留完整精度，硬件模式下的 Sigma 判定采用芯片实际使用的串扰率。测量时间预算原样恢复后，临界样本的判定也能保持一致。启动失败时，监视器直接显示停止原因。TX 自检在写入前会先核对两次读数。
 
-| 使用方式 | 从 v2.0.3 升级 |
+| 使用方式 | 从 v2.0.4 升级 |
 | --- | --- |
-| 默认测距或自定义校准 | 替换 [ST 核心](third_party/vl53l0x/core)，保留本机参数，清理并重编库与应用。默认线性增益仍为 1000 |
+| 默认测距或自定义校准 | 替换 [ST 核心](third_party/vl53l0x/core)，保留本机参数，清理并重编库与应用。直接使用 ST API 时请查看[参数读写说明](docs/calibration.md#非默认线性增益下的串扰补偿) |
 | Vivado 与 Vitis 自检 | 刷新 IP 目录，确认使用[新版驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)后重建 BSP 和应用。JTAG 自检需重新加载[脚本](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl) |
 | 串口监视器 | 导出需要保留的记录，替换整个 [tools/monitor](tools/monitor) 并刷新页面。串口格式和 CSV 列定义不变 |
 
-**硬件配置相同时可以沿用 v2.0.3 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号升至 `4`。RTL、寄存器映射和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
+**硬件配置相同时可以沿用 v2.0.4 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号升至 `5`。RTL、寄存器映射和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -331,15 +331,16 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 
 - **没有开发板**　点击“演示数据”查看两路模拟曲线。下图来自该模式，不能用于评价实测精度。
 - **连接开发板**　关闭占用同一端口的串口终端，结束演示，点击“连接串口”，选择板载 USB UART。选择通道可比较原始值与滤波值，旧版 `Distance: 300 mm` 输出也可读取。
-- **通道与故障**　新串口会话自动选择首条采样所在的通道，也可手动切换。手动切换会解除暂停。所选通道还没收到样本或状态消息时，图下[只提示等待本路数据](docs/figures/monitor-empty.png)。两路历史消息均可在页底展开查看。某路报告 `failed at` 后，该路隐藏旧距离，保留历史记录。另一路可继续接收数据。重新收到该路的 `ready` 后会提示等待采样，收到新样本后才显示距离。[查看模拟故障界面](docs/figures/monitor-fault.png)。
-- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。
+- **单路故障**　新会话自动选择首条采样所在的通道，手动切换会解除暂停。图下显示所选通道的状态，[没有数据时提示等待](docs/figures/monitor-empty.png)。[某一路故障](docs/figures/monitor-fault.png)时只隐藏该路旧距离，另一路可继续采样。未选通道仍有故障时，计数栏上方会显示其编号和原因。
+- **启动失败**　双路 AXI 基地址重复或滤波配置非法会让测距程序退出。即使还没有首帧、设备日志仍折叠，页面也会[显示停止原因](docs/figures/monitor-startup.png)，并隐藏两路旧读数。修正配置后重新编译运行。收到 `ready` 只表明初始化成功，每路收到新有效样本后才会重新显示距离。
+- **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。串口仍连接时，清空记录会保留尚未解除的故障提示。
 - **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
 
 | CSV 记录 | 如何读 |
 | --- | --- |
 | 采样 | `sequence` 按两路接收顺序递增。有效时 `range_status=0`，无效时距离留空，保留非零状态码。矛盾的 `invalid RangeStatus=0` 行不计入样本 |
 | `failed` / `ready` | 按接收顺序插入，不占采样序号。故障行记录阶段和固件提供的错误码。重复基址或滤波配置非法时，`rc`、`st` 留空。就绪行的 `recovered=1` 表示启动时清除过总线 |
-| `resume` | 故障或同一会话内设备重启后的首个样本。画图时从这里另起一段，避免跨故障连线 |
+| `resume` | 同一份记录中，故障或重启后的首个样本。画图时从这里另起一段，避免跨故障连线。程序因配置错误退出后，两路分别标记恢复点，原始故障只记录一次 |
 
 ![本地双路测距监视器，演示数据，蓝色是原始距离，青色是滤波距离](docs/figures/monitor.png)
 
@@ -350,6 +351,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 | 只看到 FPGA，找不到 Cortex-A9 | JP2 是否断开、JP4 是否在 JTAG 档，断电调整后再上电。确认 JTAG 驱动正常 |
 | 构建时缺少 `i2c_wyf.h`、基地址宏或驱动符号 | 核对 BSP 是否识别自定义 IP。按上表补齐驱动，按 Address Editor 定义基地址。若见 `*.c` 报错，用最新 [Makefile](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/Makefile) 重新生成 BSP |
 | 串口空白或乱码 | 先看是否停在 `main`，再检查数据线、COM 占用、115200 8N1、UART0 引脚和 BSP 的 `stdout` |
+| 测距程序已停止 | 若提示基地址重复，核对两套 IP 和 `WYF_SECOND_BASEADDR`。若提示滤波配置无效，先确认中位数窗口为 1–15 之间的奇数。修正后重编并下载 |
 | `rc=-5` | 检查是否下载了对应比特流，核对 AXI 基地址、100 MHz 时钟、复位释放和轮询上限 |
 | `rc=-3` 或 `STATUS=0x06` | 从机未应答。先核对 D8 和 D9、共地、上拉、XSHUT、7 位地址 `0x29` |
 | `rc=-4` 或 `STATUS` 的 bit 3 置位 | 检查哪根线持续为低，确认两根线都是 `inout`，排除短路和电平问题 |
@@ -398,7 +400,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。已启动的总线事务无论成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
 
 - [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
-- **寄存器自检**　总线空闲且能独占控制器时，才可调用 [`I2C_WYF_Reg_SelfTest`](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf_selftest.c)。它保存并试写 4 个 TX 字，全部恢复后逐字核对。[JTAG 自检](docs/migration.md#使用-ip-自带示例时)只检查 TX0。若报告恢复失败，先复核 TX 内容再发起传输。
+- **寄存器自检**　仅在控制器空闲且可独占时运行。[BSP 自检](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf_selftest.c)检查 4 个 TX 字，[JTAG 自检](docs/migration.md#使用-ip-自带示例时)只检查 TX0。两者都先读取两次原值，结果不一致就停止，不试写。试写后恢复并核对原值。若报告恢复失败，先复核 TX 内容再发起传输。
 - [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。示例等待超时时打印 `STATUS` 和 `IRQ_PENDING`，便于区分控制器仍忙和完成中断尚未处理。
 - **从 v1.x 升级**　使用新版封装、约束和驱动重新生成比特流、XSA 和 BSP。原单字节调用方式仍可使用。`I2C_WYF_CheckVersion` 只能区分接口版本。核对封装修订号请查看 [component.xml](hardware/ip/i2c_wyf/component.xml) 和[迁移说明](docs/migration.md)。
 
@@ -413,6 +415,10 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **什么时候会用到软件串扰补偿？** 示例保持默认线性增益 1000，启用补偿时由传感器处理。直接调用 ST API 修改增益并启用补偿时，软件先检查剩余信号和输出范围。以下是[寄存器模型中的两种情况](docs/calibration.md#非默认线性增益下的串扰补偿)，数值用于复核算法。
 
 ![增益 999 的软件串扰补偿示例，剩余信号充足时从 100 mm 校正到 160 mm，信号不足时拒绝样本](docs/figures/compensation.svg)
+
+**为什么读回的串扰率和保存的参数不同？** 在默认增益下，单项查询返回芯片实际使用的值，Sigma 也按这个值计算。批量获取参数时，只要寄存器与配置匹配，就保留软件设置的低 3 位。下图中的 1088 和 1093 是同一个配置在不同环节使用的定点数。
+
+![配置值为 1093 时，硬件写入 136，读回等效值 1088。参数快照和软件补偿保留 1093](docs/figures/xtalk-rate.svg)
 
 | [board_config.h](software/apps/ranging/board_config.h) 的 `WYF_MODE` | 适用场景 | 程序行为 |
 | --- | --- | --- |

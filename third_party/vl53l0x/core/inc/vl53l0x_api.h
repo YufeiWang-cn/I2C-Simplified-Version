@@ -495,7 +495,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_ResetDevice(VL53L0X_DEV Dev);
  * @brief  Prepare device for operation
  * @par Function Description
  * Apply the supplied settings. The crosstalk enable flag and rate are
- * programmed together, using the current linearity gain.
+ * programmed together, using the current linearity gain. An enabled
+ * hardware rate outside 8..524287 is rejected before any changes.
  *
  * @note This function Access to the device
  *
@@ -511,6 +512,11 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
  * @brief  Retrieve current device parameters
  * @par Function Description
  * Retrieve current settings including the crosstalk enable flag and rate.
+ * The snapshot preserves the full Q16.16 rate when its Q3.13 encoding
+ * matches the device. Use VL53L0X_GetXTalkCompensationRateMegaCps for
+ * the applied hardware rate while device compensation is enabled.
+ * The snapshot also preserves a requested timing budget if it still
+ * encodes to the observed final timeout for the current sequence.
  *
  * @note This function Access to the device
  *
@@ -667,9 +673,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetHistogramMode(VL53L0X_DEV Dev,
  * @param   Dev                                Device Handle
  * @param MeasurementTimingBudgetMicroSeconds  Max measurement time in
  * microseconds.
- *                                   Valid values are:
- *                                   >= 17000 microsecs when wraparound enabled
- *                                   >= 12000 microsecs when wraparound disabled
+ * This implementation requires at least 20000 microseconds and sufficient
+ * time for all enabled steps.
  * @return  VL53L0X_ERROR_NONE             Success
  * @return  VL53L0X_ERROR_INVALID_PARAMS   This error is returned if
  MeasurementTimingBudgetMicroSeconds out of range
@@ -682,18 +687,15 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetMeasurementTimingBudgetMicroSeconds(
  * @brief Get Ranging Timing Budget in microseconds
  *
  * @par Function Description
- * Returns the programmed the maximum time allowed by the user to the
- * device to run a full ranging sequence for the current mode
- * (ranging, histogram, ASL ...)
+ * Returns the timing budget derived from the programmed clock counts.
+ * Quantization can put this value below the minimum accepted request.
+ * Use VL53L0X_GetDeviceParameters to capture settings for restoration.
  *
  * @note This function Access to the device
  *
  * @param   Dev                                    Device Handle
  * @param   pMeasurementTimingBudgetMicroSeconds   Max measurement time in
  * microseconds.
- *                                   Valid values are:
- *                                   >= 17000 microsecs when wraparound enabled
- *                                   >= 12000 microsecs when wraparound disabled
  * @return  VL53L0X_ERROR_NONE                      Success
  * @return  "Other error code"                     See ::VL53L0X_Error
  */
@@ -873,7 +875,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSequenceStepsInfo(
  * Program continuous mode Inter-Measurement period in milliseconds
  *
  * @par Function Description
- * When trying to set too short time return  INVALID_PARAMS minimal value
+ * With a zero oscillator calibration value the period is stored directly
+ * in milliseconds. Otherwise it is scaled by the calibration value.
  *
  * @note This function Access to the device
  *
@@ -889,7 +892,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetInterMeasurementPeriodMilliSeconds(
  * Get continuous mode Inter-Measurement period in milliseconds
  *
  * @par Function Description
- * When trying to set too short time return  INVALID_PARAMS minimal value
+ * With a zero oscillator calibration value the register already contains
+ * milliseconds. Otherwise divide by the calibration value.
  *
  * @note This function Access to the device
  *

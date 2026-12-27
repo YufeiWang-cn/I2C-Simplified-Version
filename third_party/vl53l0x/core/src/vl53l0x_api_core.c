@@ -596,9 +596,23 @@ uint32_t VL53L0X_calc_timeout_us(VL53L0X_DEV Dev,
 }
 
 
-VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
+/* The final timeout register includes the pre-range clock count. Use the
+ * same conversion when writing and when matching a cached timing budget. */
+static VL53L0X_Error encode_final_timeout(VL53L0X_DEV Dev, uint32_t us,
+		uint8_t period, uint16_t pre_clocks, uint16_t *encoded)
+{
+	uint32_t clocks = VL53L0X_calc_timeout_mclks(Dev, us, period);
+
+	if (!clocks || clocks > (uint32_t)UINT16_MAX - pre_clocks)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	*encoded = VL53L0X_encode_timeout(clocks + pre_clocks);
+	return VL53L0X_ERROR_NONE;
+}
+
+static VL53L0X_Error read_step_timeout(VL53L0X_DEV Dev,
 				VL53L0X_SequenceStepId SequenceStepId,
-				uint32_t *pTimeOutMicroSecs)
+				uint32_t *pTimeOutMicroSecs,
+				uint32_t *requested_final_us)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t CurrentVCSELPulsePeriodPClk;
@@ -690,6 +704,15 @@ VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 			return Status;
 		if (FinalRangeTimeOutMClks <= PreRangeTimeOutMClks)
 			return VL53L0X_ERROR_INVALID_PARAMS;
+		if (requested_final_us && *requested_final_us) {
+			uint16_t encoded;
+
+			if (encode_final_timeout(Dev, *requested_final_us,
+					CurrentVCSELPulsePeriodPClk,
+					PreRangeTimeOutMClks, &encoded) != VL53L0X_ERROR_NONE ||
+					VL53L0X_decode_timeout(encoded) != FinalRangeTimeOutMClks)
+				*requested_final_us = 0;
+		}
 		FinalRangeTimeOutMClks -= PreRangeTimeOutMClks;
 		TimeoutMicroSeconds = VL53L0X_calc_timeout_us(Dev,
 						FinalRangeTimeOutMClks,
@@ -705,6 +728,12 @@ VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 }
 
 
+VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
+		VL53L0X_SequenceStepId SequenceStepId, uint32_t *pTimeOutMicroSecs)
+{
+	return read_step_timeout(Dev, SequenceStepId, pTimeOutMicroSecs, NULL);
+}
+
 VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 					VL53L0X_SequenceStepId SequenceStepId,
 					uint32_t TimeOutMicroSecs)
@@ -715,7 +744,6 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 	uint16_t PreRangeEncodedTimeOut;
 	uint16_t PreRangeTimeOutMClks;
 	uint32_t MsrcRangeTimeOutMClks;
-	uint32_t FinalRangeTimeOutMClks;
 	uint16_t FinalRangeEncodedTimeOut;
 	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
 
@@ -825,18 +853,9 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 			}
 			if (Status == VL53L0X_ERROR_NONE) {
 
-				FinalRangeTimeOutMClks =
-					VL53L0X_calc_timeout_mclks(Dev,
-					TimeOutMicroSecs,
-					(uint8_t) CurrentVCSELPulsePeriodPClk);
-
-				if (!FinalRangeTimeOutMClks ||
-				    FinalRangeTimeOutMClks > (uint32_t)UINT16_MAX - PreRangeTimeOutMClks)
-					return VL53L0X_ERROR_INVALID_PARAMS;
-				FinalRangeTimeOutMClks += PreRangeTimeOutMClks;
-
-				FinalRangeEncodedTimeOut =
-				VL53L0X_encode_timeout(FinalRangeTimeOutMClks);
+				Status = encode_final_timeout(Dev, TimeOutMicroSecs,
+					CurrentVCSELPulsePeriodPClk, PreRangeTimeOutMClks,
+					&FinalRangeEncodedTimeOut);
 
 				if (Status == VL53L0X_ERROR_NONE) {
 					Status = VL53L0X_WrWord(Dev, 0x71,
@@ -1142,6 +1161,8 @@ VL53L0X_Error VL53L0X_get_vcsel_pulse_period(VL53L0X_DEV Dev,
 
 
 
+#define MIN_TIMING_BUDGET_US 20000U
+
 VL53L0X_Error VL53L0X_set_measurement_timing_budget_micro_seconds(VL53L0X_DEV Dev,
 		uint32_t MeasurementTimingBudgetMicroSeconds)
 {
@@ -1157,13 +1178,11 @@ VL53L0X_Error VL53L0X_set_measurement_timing_budget_micro_seconds(VL53L0X_DEV De
 	uint32_t PreRangeOverheadMicroSeconds	= 660;
 	uint32_t FinalRangeOverheadMicroSeconds = 550;
 	uint32_t PreRangeTimeoutMicroSeconds	= 0;
-	uint32_t cMinTimingBudgetMicroSeconds	= 20000;
 	uint32_t SubTimeout = 0;
 
 	LOG_FUNCTION_START("");
 
-	if (MeasurementTimingBudgetMicroSeconds
-			< cMinTimingBudgetMicroSeconds) {
+	if (MeasurementTimingBudgetMicroSeconds < MIN_TIMING_BUDGET_US) {
 		Status = VL53L0X_ERROR_INVALID_PARAMS;
 		return Status;
 	}
@@ -1302,6 +1321,7 @@ VL53L0X_Error VL53L0X_get_measurement_timing_budget_micro_seconds(VL53L0X_DEV De
 		uint32_t *pMeasurementTimingBudgetMicroSeconds)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
+	uint32_t requested_budget, requested_final_us = 0;
 	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
 	uint32_t FinalRangeTimeoutMicroSeconds;
 	uint32_t MsrcDccTccTimeoutMicroSeconds	= 2000;
@@ -1316,6 +1336,8 @@ VL53L0X_Error VL53L0X_get_measurement_timing_budget_micro_seconds(VL53L0X_DEV De
 
 	LOG_FUNCTION_START("");
 
+	VL53L0X_GETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
+		requested_budget);
 	/* Start and end overhead times always present */
 	*pMeasurementTimingBudgetMicroSeconds
 		= StartOverheadMicroSeconds + EndOverheadMicroSeconds;
@@ -1370,18 +1392,23 @@ VL53L0X_Error VL53L0X_get_measurement_timing_budget_micro_seconds(VL53L0X_DEV De
 
 	if (Status == VL53L0X_ERROR_NONE) {
 		if (SchedulerSequenceSteps.FinalRangeOn) {
-			Status = get_sequence_step_timeout(Dev,
+			uint32_t used = *pMeasurementTimingBudgetMicroSeconds +
+				FinalRangeOverheadMicroSeconds;
+
+			/* Keep a known request only if it still encodes to the
+			 * observed clocks under the current sequence settings. */
+			if (requested_budget >= MIN_TIMING_BUDGET_US && requested_budget > used)
+				requested_final_us = requested_budget - used;
+			Status = read_step_timeout(Dev,
 					VL53L0X_SEQUENCESTEP_FINAL_RANGE,
-					&FinalRangeTimeoutMicroSeconds);
+					&FinalRangeTimeoutMicroSeconds, &requested_final_us);
 			if (Status != VL53L0X_ERROR_NONE)
 				return Status;
-			*pMeasurementTimingBudgetMicroSeconds +=
-				(FinalRangeTimeoutMicroSeconds +
-				FinalRangeOverheadMicroSeconds);
+			*pMeasurementTimingBudgetMicroSeconds = used + FinalRangeTimeoutMicroSeconds;
 		}
 	}
 
-	if (Status == VL53L0X_ERROR_NONE) {
+	if (Status == VL53L0X_ERROR_NONE && !requested_final_us) {
 		VL53L0X_SETPARAMETERFIELD(Dev,
 			MeasurementTimingBudgetMicroSeconds,
 			*pMeasurementTimingBudgetMicroSeconds);
@@ -1500,6 +1527,10 @@ VL53L0X_Error VL53L0X_get_total_xtalk_rate(VL53L0X_DEV Dev,
 				Dev,
 				XTalkCompensationRateMegaCps,
 				xtalkPerSpadMegaCps);
+			/* At gain 1000 the device drops three fractional bits
+			 * per SPAD. Retain the full rate for software correction. */
+			if (PALDevDataGet(Dev, LinearityCorrectiveGain) == 1000)
+				xtalkPerSpadMegaCps &= ~7U;
 
 			/* FixPoint1616 * FixPoint 8:8 = FixPoint0824 */
 			totalXtalkMegaCps =
@@ -1793,9 +1824,6 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	 */
 
 	LOG_FUNCTION_START("");
-
-	VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
-			xTalkCompRate_mcps);
 
 	/*
 	 * We work in kcps rather than mcps as this helps keep within the
