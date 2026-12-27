@@ -87,6 +87,12 @@ proc run_hw_axi {name} {
     if {[dict get $txn -type] eq "write"} {
         check {$addr eq "43C00040"} "Only TX0 may be written"
         incr ::writes
+        if {$::writes == 2} {
+            switch -- $::mode {
+                drop_restore - double_fault {return}
+                failed_restore_write {error "Write timeout"}
+            }
+        }
         set ::tx [dict get $txn -data]
     } elseif {$addr eq "43C0002C"} {
         set ::response 0x00020000
@@ -94,13 +100,16 @@ proc run_hw_axi {name} {
     } else {
         check {$addr eq "43C00040"} "Unexpected read address"
         set ::response $::tx
-        if {$::writes} {
+        if {$::writes == 1} {
             switch -- $::mode {
                 lowercase {set ::response [string tolower $::tx]}
                 mismatch {set ::response DEADBEEF}
                 unknown {set ::response "abcdX234"}
-                failed_read {error "Transport failure"}
+                failed_read - double_fault {error "Transport failure" {} {AXI READ}}
             }
+        } elseif {$::writes == 2} {
+            incr ::restore_reads
+            if {$::mode eq "failed_restore_read"} {error "Read timeout"}
         }
     }
 }
@@ -111,16 +120,30 @@ proc get_property {key obj} {
 }
 source $hw_test_file
 foreach {mode failure} {
+    drop_restore {AXI TX0 restore failed: expected 12345678, got ABCD1234}
+    failed_restore_write {AXI TX0 restore failed: Write timeout}
+    failed_restore_read {AXI TX0 restore failed: Read timeout}
+    double_fault {Transport failure*AXI TX0 restore failed: expected 12345678, got ABCD1234}
     uppercase {} lowercase {} wrong_version {Expected i2c_wyf v2.0*}
     mismatch {AXI readback mismatch*} unknown {Unexpected AXI data*}
     failed_read {Transport failure}
 } {
     set tx 12345678
     set writes 0
-    set code [catch {i2c_wyf_hw_test $base} result]
+    set restore_reads 0
+    set code [catch {i2c_wyf_hw_test $base} result options]
     check {$code == ($failure ne "")} "Unexpected result for $mode: $result"
     if {$code} {check {[string match $failure $result]} "Wrong error: $result"}
-    check {$writes == ($mode eq "wrong_version" ? 0 : 2) && $tx eq "12345678"} "TX0 changed"
+    if {[string match "*restore failed*" $failure]} {
+        check {[string match "*AXI TX0 restore failed*" [dict get $options -errorinfo]]} "Missing restore error"
+    }
+    if {$mode eq "double_fault"} {
+        check {[dict get $options -errorcode] eq "AXI READ"} "Original error lost"
+    }
+    set lost [expr {$mode in {drop_restore failed_restore_write double_fault}}]
+    check {$tx eq ($lost ? "ABCD1234" : "12345678")} "Unexpected TX0 for $mode"
+    check {$writes == ($mode eq "wrong_version" ? 0 : 2)} "Wrong write count for $mode"
+    check {$restore_reads == ($mode ni {wrong_version failed_restore_write})} "Wrong restore verification for $mode"
     check {[dict keys $txns] eq "unrelated"} "Transaction leaked or removed"
 }
-puts "PASS: Vivado example paths, BFM sources and isolated AXI hardware checks"
+puts "PASS: Vivado example paths, BFM sources, AXI TX0 restore and fault handling"

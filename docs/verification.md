@@ -1,4 +1,4 @@
-# I²C 本地验证报告 · v2.0.3
+# I²C 本地验证报告 · v2.0.4
 
 [项目首页](../README.md) · [英文指南](../README.en.md) · [自动检查记录](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
 
@@ -6,7 +6,7 @@
 
 ## 复现
 
-在仓库根目录执行。[工作流](../.github/workflows/test.yml)定义了 Ubuntu 上的检查步骤。本报告记录 v2.0.3 在 Windows 主机上的验证结果，在线检查请以对应提交的运行记录为准。
+在仓库根目录执行。[工作流](../.github/workflows/test.yml)定义了 Ubuntu 上的检查步骤。本报告记录 v2.0.4 在 Windows 主机上的验证结果，在线检查请以对应提交的运行记录为准。
 
 ```bash
 python3 tests/run.py --vcd
@@ -19,7 +19,7 @@ python3 tests/docs.py
 
 只跑引脚与 AXI 仿真可用 `python3 tests/run.py --suite rtl`，只跑 C 回归可用 `python3 tests/run.py --suite firmware`。
 
-运行 `python3 tests/run.py --suite firmware --sanitize` 可对固件和 ST 核心检查整数除零和移位位数。Linux 使用 GCC 和 `libubsan`，Windows 的 MinGW 版本在触发异常时直接中止。完整 Git 克隆还可运行 `python3 tests/docs.py --history`，用 Git 对象核实历史目录。下载的源码包没有 Git 历史，直接使用上面的命令即可。
+运行 `python3 tests/run.py --suite firmware --sanitize` 可对固件和 ST 核心检查整数除零和移位位数。Linux 使用 GCC 和 `libubsan`，Windows 的 MinGW 版本在触发异常时直接中止。完整 Git 克隆还可运行 `python3 tests/docs.py --history`，用 Git 对象核实历史目录和 IP 封装修订号。下载的源码包没有 Git 历史，直接使用上面的命令即可。
 
 本地工具版本为 Python 3.10.9、Icarus Verilog 13.0、GCC 8.1.0、YoWASP Yosys 0.72、Tcl 8.6.12 和 Node.js 24.24.0。未安装 Vivado/Vitis。Tcl 脚本在本地通过 Python 的 `tkinter.Tcl()` 运行。`--vcd` 可省略，添加后会写出 `build/i2c.vcd`。
 
@@ -38,9 +38,13 @@ python3 tests/docs.py
 | 目标丢失 | 中值、均值、EMA、Kalman 等模式下，短暂无效保留历史，连续 5 次无效后新读数不受旧目标影响，另一通道独立运行 | 通过 |
 | 灰靶小数 | 有效 SPAD 均值为 32.5 或 32.99609375 时按 33 计算，`xtalk_q16=1059`。均值为 32.49609375 时按 32 计算，`xtalk_q16=1093` | 通过 |
 | 串扰寄存器 | 接受 8、524287。拒绝 0、7、524288、529073，保持补偿关闭，不写入截断值。对最后一次写注入 NACK，检查缓存回滚、输出参数和首个总线错误 | 通过 |
+| [阈值表达式](../tests/firmware/test_calibration_thresholds.c) | 先用默认值，再用容差 `10+10`、最少样本数 `32\|8` 编译，分别测试白靶和灰靶。第 40 个样本距中位数 ±20 mm 时接受，±21 mm 时仅余 39 个，拒绝且不覆盖旧参数。另有 4 种越界配置必须编译失败 | 通过 |
+| [软件串扰补偿](figures/compensation.svg) | 增益 999 时，100 mm 校正为 160 mm，1200 mm 校正为 1201 mm。检查剩余信号为零或负数、乘积达到 2 的 32 次方、结果 65535 与 65536 的边界和 1/4 mm 模式。连续 4 个无效样本后，新旧两个有效值的均值为 681 mm | 通过 |
+| 切换增益 | 在软件模式读参数不应关闭补偿，回到默认增益时恢复器件补偿。写入失败时保留原增益，已有测量错误不被软件信号检查覆盖。检查批量启停恢复和越界率拒绝。增益从 999 切到 1000、读取硬件再切回 999，`xtalk_q16=1093` 对应的两次模型读数均为 1383 mm | 通过 |
+| TX 恢复 | [C 驱动测试](../tests/firmware/test_driver.c)在两轮试写和恢复的 12 个位置分别丢弃一次写入，再单独破坏恢复读回，均应报错。[AXI 仿真](../tests/hardware/axi_tb.sv)验证 4 个字恢复后原样发出 16 字节，挂起中断、上次 RX 和总线状态未被自检扰动 | 通过 |
 | 逐事务注入 | 从初始化、参考刷新、偏移、串扰到测距，先跑成功路径，再分别在第 1 至 1968 笔事务注入一次 NACK。各次都在对应位置退出，未继续访问总线或误触发恢复 | 通过 |
 
-C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核心、平台适配和应用库，控制器驱动另用模拟 MMIO 检查。测试按成功路径动态统计事务数。v2.0.3 直接写入校验通过的新串扰率，省去一次旧值回写，故注入点由 1,969 个变为 1,968 个。模型不模拟光子、环境噪声或目标反射率。ST 源码的改动和项目自定阈值见[第三方说明](../third_party/vl53l0x/README.md)。
+C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核心、平台适配和应用库，控制器驱动另用模拟 MMIO 检查。测试按成功路径动态统计事务数。从 v2.0.3 起，校验通过的新串扰率直接写入。本版默认流程仍有 1,968 个注入点。模型不模拟光子、环境噪声或目标反射率。ST 源码的改动和项目自定阈值见[第三方说明](../third_party/vl53l0x/README.md)。
 
 ## 阶段二 · 主机与测距
 
@@ -78,7 +82,7 @@ C 侧以 [寄存器模型](../tests/firmware/sensor_model.c) 驱动实际 ST 核
 
 ### 从校准参数到故障记录
 
-[应用测试](../tests/firmware/test_ranging_app.c)链接[测距入口](../software/apps/ranging/main.c)和寄存器模型。每种模式都启动新进程，前一轮串口打印的参数经核对后写入 `build/saved_profile.h`，再编译下一种模式。模型用整数毫米模拟偏移后的读数，半毫米向上取整，串扰补偿只检查参数写入和恢复。 对默认 100 ms 和宏表达式 `50+50` 运行相同测试。每轮等待必须为 100000 µs，两份串口记录逐字节相同。
+[应用测试](../tests/firmware/test_ranging_app.c)链接[测距入口](../software/apps/ranging/main.c)和寄存器模型。每种模式都启动新进程，前一轮串口打印的参数经核对后写入 `build/saved_profile.h`，再编译下一种模式。模型用整数毫米模拟偏移后的读数，半毫米向上取整。这组应用测试使用默认增益，只检查串扰参数写入和恢复。软件补偿单独在第一阶段验证。对默认 100 ms 和宏表达式 `50+50` 运行相同测试。每轮等待必须为 100000 µs，两份串口记录逐字节相同。
 
 1. **白靶**　100 mm 靶距，99 和 100 mm 各 25 次，预期得到 +500 µm。
 2. **灰靶**　重载偏移后模拟 600 mm 靶距和 560 mm 读数，模型的有效 SPAD 数为 32.0，预期保留偏移并得到 `xtalk_q16=1093`。
@@ -99,9 +103,9 @@ node tests/monitor/browser.test.cjs build/ranging-uart.log
 ## 阶段三 · 工程与监视器
 
 - [脚本检查](../tests/hardware/vivado_smoke.tcl) 在 Tcl 解释器中记录命令和实参，核对单路 100 kHz 和双路 400 kHz 的端口、IRQ、基址及导出命令。覆盖 4 个非法输入及 18 个构建异常，包括时钟缺失或周期错误、触发器覆盖不全、缺少受约束的建立或保持路径、无效或负裕量，均须阻止导出 XSA。实际 Vivado 命令行为待验证，参见 [AMD UG835](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/launch_runs)。
-- [示例脚本](../tests/hardware/examples_smoke.tcl) 检查独立仿真和 JTAG 的 AXI 操作，验证读回值不受十六进制大小写影响、失败能上报、无关事务得到保留。另用 Icarus 运行 [AXI 示例](../hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v)，正常读回必须成功，注入 `X` 则必须失败并报告读回不匹配。
-- [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段、故障阶段、采样序号与事件保留上限。 两种格式的无效行若携带零状态码，均不得写入 CSV、消耗采样序号或清除恢复标记。
-- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。暂停期间分别注入无效、故障和重新就绪消息，再发送有效样本。确认状态提示立即更新、曲线和计数仍冻结，恢复显示后再刷新读数。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。清空或重连时检查距离和计数能否立即归零或留空。即使在下一帧前收到初始化失败消息，也应能单独导出故障。省略命令末尾的日志路径可单独测试监视器。预览保存在 `build/monitor-preview.png`。
+- [示例脚本](../tests/hardware/examples_smoke.tcl) 检查独立仿真和 JTAG 的 AXI 操作，验证读回值不受十六进制大小写影响、失败能上报、无关事务得到保留。10 种场景涵盖恢复写静默丢失、恢复写入或读回失败以及初次测试和恢复同时失败。两次都失败时保留原错误和恢复原因。另用 Icarus 运行 [AXI 示例](../hardware/ip/i2c_wyf/example_designs/bfm_design/i2c_wyf_v2_0_tb.v)，正常读回必须成功，注入 `X` 则必须失败并报告读回不匹配。
+- [串口协议测试](../tests/monitor/protocol.test.js) 检查跨块拆行、超长行、旧格式、双通道、无效状态、异常值拒绝和 CSV 空字段、故障阶段、采样序号与事件保留上限。两种格式的无效行若携带零状态码，均不得写入 CSV、消耗采样序号或清除恢复标记。
+- [浏览器测试](../tests/monitor/browser.test.cjs) 使用无界面 Chrome 和模拟串口，验证双路演示、暂停、切换、CSV 下载、378 像素宽度、分块接收、清空半行、首条采样自动选路、双路故障隔离、恢复和断开。暂停期间分别注入无效、故障和重新就绪消息，再发送有效样本。确认状态提示立即更新、曲线和计数仍冻结，恢复显示后再刷新读数。检查实际画布路径，原始和滤波曲线均不能跨过无效样本或故障连线。清空或重连时检查距离和计数能否立即归零或留空。即使在下一帧前收到初始化失败消息，也应能单独导出故障。手动选中空通道，注入另一通道的异常、恢复及无法解析的帧，核对本路提示、设备日志和 CSV，切换通道应自动解除暂停。省略命令末尾的日志路径可单独测试监视器。预览保存在 `build/monitor-preview.png`。
 - [文档检查](../tests/docs.py) 逐级核对路径大小写、锚点、历史提交、命令入口、监视器页面的脚本和样式表，检查双语 README、校准指南、验证报告、结构图和监视器页面的版本号是否一致，核对 Release 地址、SVG、PNG、图集、XDC、串口格式与 Vitis 导入清单，并编译 README 的 C 示例。此检查不需要访问外部网站。
 
 ## 实板验收清单

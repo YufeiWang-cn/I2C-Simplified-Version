@@ -267,14 +267,15 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetOffsetCalibrationDataMicroMeter(
 	VL53L0X_DEV Dev, int32_t *pOffsetCalibrationDataMicroMeter);
 
 /**
- * Set the linearity corrective gain
+ * @brief Set the linearity corrective gain.
  *
- * @note This function Access to the device
+ * Gains below 1000 use software crosstalk correction. Returning to 1000
+ * restores the enabled compensation rate in the device's Q3.13 register.
+ * The gain changes only after a successful register write.
  *
  * @param   Dev                                Device Handle
  * @param   LinearityCorrectiveGain            Linearity corrective
- * gain in x1000
- * if value is 1000 then no modification is applied.
+ * gain in thousandths (0 to 1000, default 1000).
  * @return  VL53L0X_ERROR_NONE                  Success
  * @return  "Other error code"                 See ::VL53L0X_Error
  */
@@ -493,13 +494,13 @@ VL53L0X_API VL53L0X_Error VL53L0X_ResetDevice(VL53L0X_DEV Dev);
 /**
  * @brief  Prepare device for operation
  * @par Function Description
- * Update device with provided parameters
- * @li Then start ranging operation.
+ * Apply the supplied settings. The crosstalk enable flag and rate are
+ * programmed together, using the current linearity gain.
  *
  * @note This function Access to the device
  *
  * @param   Dev                   Device Handle
- * @param   pDeviceParameters     Pointer to store current device parameters.
+ * @param   pDeviceParameters     Parameters to apply.
  * @return  VL53L0X_ERROR_NONE     Success
  * @return  "Other error code"    See ::VL53L0X_Error
  */
@@ -509,8 +510,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 /**
  * @brief  Retrieve current device parameters
  * @par Function Description
- * Get actual parameters of the device
- * @li Then start ranging operation.
+ * Retrieve current settings including the crosstalk enable flag and rate.
  *
  * @note This function Access to the device
  *
@@ -905,29 +905,25 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetInterMeasurementPeriodMilliSeconds(
 /**
  * @brief Enable/Disable Cross talk compensation feature
  *
- * @note This function is not Implemented.
- * Enable/Disable Cross Talk by set to zero the Cross Talk value
- * by using @a VL53L0X_SetXTalkCompensationRateMegaCps().
+ * @note In software mode the device's rate register remains zero.
+ * Hardware mode requires an enabled rate in the Q16.16 range 8..524287.
  *
  * @param   Dev                       Device Handle
  * @param   XTalkCompensationEnable   Cross talk compensation
  *  to be set 0=disabled else = enabled
- * @return  VL53L0X_ERROR_NOT_IMPLEMENTED   Not implemented
+ * @return  VL53L0X_ERROR_NONE              Success
+ * @return  "Other error code"              See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_SetXTalkCompensationEnable(VL53L0X_DEV Dev,
 	uint8_t XTalkCompensationEnable);
 
 /**
- * @brief Get Cross talk compensation rate
- *
- * @note This function is not Implemented.
- * Enable/Disable Cross Talk by set to zero the Cross Talk value by
- * using @a VL53L0X_SetXTalkCompensationRateMegaCps().
+ * @brief Get the cached crosstalk compensation enable state.
  *
  * @param   Dev                        Device Handle
  * @param   pXTalkCompensationEnable   Pointer to the Cross talk compensation
  *  state 0=disabled or 1 = enabled
- * @return  VL53L0X_ERROR_NOT_IMPLEMENTED   Not implemented
+ * @return  VL53L0X_ERROR_NONE              Success
  */
 VL53L0X_API VL53L0X_Error VL53L0X_GetXTalkCompensationEnable(VL53L0X_DEV Dev,
 	uint8_t *pXTalkCompensationEnable);
@@ -936,9 +932,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetXTalkCompensationEnable(VL53L0X_DEV Dev,
  * @brief Set Cross talk compensation rate
  *
  * @par Function Description
- * Set Cross talk compensation rate.
- *
- * @note This function Access to the device
+ * When disabled, stage the rate until the next enable. When enabled,
+ * zero disables compensation. Nonzero hardware settings must have a
+ * Q16.16 value from 8 through 524287.
  *
  * @param   Dev                            Device Handle
  * @param   XTalkCompensationRateMegaCps   Compensation rate in
@@ -952,14 +948,13 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetXTalkCompensationRateMegaCps(VL53L0X_DEV De
 /**
  * @brief Get Cross talk compensation rate
  *
- * @par Function Description
- * Get Cross talk compensation rate.
- *
- * @note This function Access to the device
+ * Reads the cached Q16.16 rate in software mode or when disabled.
+ * Hardware mode reports the actual Q3.13 rate converted to Q16.16.
+ * Matching readback preserves the low three bits in the software cache.
  *
  * @param   Dev                            Device Handle
  * @param   pXTalkCompensationRateMegaCps  Pointer to Compensation rate
- in Mega counts per second (16.16 fix point) see datasheet for details
+ * in Mega counts per second (16.16 fix point) see datasheet for details
  * @return  VL53L0X_ERROR_NONE              Success
  * @return  "Other error code"             See ::VL53L0X_Error
  */
@@ -1486,7 +1481,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementRefSignal(VL53L0X_DEV Dev,
  * @brief Retrieve the measurements from device for a given setup
  *
  * @par Function Description
- * Get data from last successful Ranging measurement
+ * Check RangeStatus before using the returned distance. With software
+ * crosstalk compensation a nonpositive residual signal or a result outside
+ * the 16-bit range field is a signal failure (RangeStatus 2). Existing
+ * device errors take precedence.
  * @warning USER should take care about  @a VL53L0X_GetNumberOfROIZones()
  * before get data.
  * PAL will fill a NumberOfROIZones times the corresponding data

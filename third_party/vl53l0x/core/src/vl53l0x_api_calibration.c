@@ -60,10 +60,10 @@ uint32_t refArrayQuadrants[4] = {REF_ARRAY_SPAD_10, REF_ARRAY_SPAD_5,
 #ifndef VL53L0X_CAL_TOLERANCE_MM
 #define VL53L0X_CAL_TOLERANCE_MM 20
 #endif
-#if VL53L0X_CAL_MIN_VALID < 1 || VL53L0X_CAL_MIN_VALID > CAL_SHOTS
+#if (VL53L0X_CAL_MIN_VALID) < 1 || (VL53L0X_CAL_MIN_VALID) > CAL_SHOTS
 #error "VL53L0X_CAL_MIN_VALID must be in [1, 50]"
 #endif
-#if VL53L0X_CAL_TOLERANCE_MM < 0 || VL53L0X_CAL_TOLERANCE_MM > 65535
+#if (VL53L0X_CAL_TOLERANCE_MM) < 0 || (VL53L0X_CAL_TOLERANCE_MM) > 65535
 #error "VL53L0X_CAL_TOLERANCE_MM must be in [0, 65535]"
 #endif
 
@@ -102,21 +102,21 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 		++count;
 	}
 	sum->complete = 1;
-	if (count < VL53L0X_CAL_MIN_VALID)
+	if (count < (VL53L0X_CAL_MIN_VALID))
 		return VL53L0X_ERROR_RANGE_ERROR;
 
 	/* Use twice the distance so even sample counts preserve half mm. */
 	twice_median = sorted[(count - 1) / 2].range + sorted[count / 2].range;
 	for (i = 0; i < count; ++i) {
 		if (abs(2 * sorted[i].range - twice_median) >
-				2 * VL53L0X_CAL_TOLERANCE_MM)
+				2 * (VL53L0X_CAL_TOLERANCE_MM))
 			continue;
 		sum->range += sorted[i].range;
 		sum->spads_q8 += sorted[i].spads_q8;
 		sum->signal += sorted[i].signal;
 		++sum->count;
 	}
-	return sum->count >= VL53L0X_CAL_MIN_VALID ?
+	return sum->count >= (VL53L0X_CAL_MIN_VALID) ?
 		VL53L0X_ERROR_NONE : VL53L0X_ERROR_RANGE_ERROR;
 }
 

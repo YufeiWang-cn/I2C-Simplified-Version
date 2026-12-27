@@ -24,5 +24,10 @@ XStatus I2C_WYF_Reg_SelfTest(void *baseaddr_p)
     }
     for (u32 i = 0; i < I2C_WYF_MAX_BYTES; i += 4U)
         I2C_WYF_mWriteReg(base, I2C_WYF_TX_BUFFER + i, saved[i / 4U]);
+    /* Check the whole restored block after the last write, including
+     * words that a later aliased write could have changed. */
+    for (u32 i = 0; i < I2C_WYF_MAX_BYTES; i += 4U)
+        if (I2C_WYF_mReadReg(base, I2C_WYF_TX_BUFFER + i) != saved[i / 4U])
+            result = XST_FAILURE;
     return result;
 }

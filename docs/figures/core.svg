@@ -5,7 +5,7 @@
 <rect x="0" y="0" width="1200" height="612" rx="18" fill="#0c192b" stroke="none" stroke-width="0"/>
 <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4" stroke="none" stroke-width="1.5"/>
 <text x="53" y="47" fill="#e9f2ff" font-size="28" font-weight="700" text-anchor="start">i2c_wyf  ·  从寄存器到引脚</text>
-<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">IP 2.0    /    v2.0.3</text>
+<text x="1167" y="45" fill="#a3b8d0" font-size="19" font-weight="500" text-anchor="end" font-family="Consolas, DejaVu Sans Mono, monospace">IP 2.0  rev. 4    /    v2.0.4</text>
 <path d="M32 73H1168" stroke="#29435e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="32" y="106" width="291" height="298" rx="14" fill="#12263d" stroke="#29435e" stroke-width="1.5"/>
 <text x="57" y="146" fill="#8bc5ff" font-size="24" font-weight="600" text-anchor="start" font-family="Consolas, DejaVu Sans Mono, monospace">S00_AXI</text>

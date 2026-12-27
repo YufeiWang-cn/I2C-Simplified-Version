@@ -9,7 +9,7 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
-from project import BOARD, RANGING, ROOT, SENSOR, ST, strict_c99
+from project import BOARD, IP, RANGING, ROOT, SENSOR, ST, strict_c99
 
 REPO = "https://github.com/YufeiWang-cn/I2C-Simplified-Version"
 ORIGINAL = "6403e2daed8b03fa02626516d5ca14ce0f607a9a"
@@ -38,10 +38,10 @@ def links(doc, history):
     assert text.count("```") % 2 == 0, doc
     count = 0
     for target in re.findall(r"\]\(([^)]+)\)", text):
-        if target.startswith(REPO + "/tree/"):
-            ref, _, path = unquote(target[len(REPO + "/tree/"):]).partition("/")
+        if target.startswith((REPO + "/tree/", REPO + "/blob/")):
+            kind, ref, *parts = unquote(urlsplit(target[len(REPO) + 1:]).path).split("/")
             assert re.fullmatch("[0-9a-f]{40}", ref), (doc, target)
-            history.add((ref, path))
+            history.add((kind, ref, "/".join(parts)))
         if target.startswith(("https://", "http://")):
             continue
         url = urlsplit(target)
@@ -102,15 +102,34 @@ def check_history(history):
     for doc in ("README.md", "README.en.md", "docs/migration.md"):
         assert f"]({REPO}/tree/{ORIGINAL})" in read(doc), doc
     if history:
-        for ref, path in sorted(history | {(ORIGINAL, "examples/vl53l0x")}):
+        for kind, ref, path in sorted(history | {("tree", ORIGINAL, "examples/vl53l0x")}):
             name = f"{ref}:{path}" if path else f"{ref}^{{tree}}"
-            assert subprocess.check_output(["git", "cat-file", "-t", name]).strip() == b"tree", name
+            assert subprocess.check_output(["git", "cat-file", "-t", name]).strip() == kind.encode(), name
+
+
+def check_revisions(version, history):
+    """Keep earlier upgrade instructions tied to the IP they describe."""
+    manifest = (IP / "component.xml").as_posix()
+    revision = ET.parse(manifest).findtext(".//{*}coreRevision")
+    assert revision and f"rev. {revision} " in read("docs/figures/core.svg")
+    guide = read("docs/migration.md")
+    sections = guide.split("\n## ")[1:]
+    current = sections[0]
+    assert current.splitlines()[0].endswith(version)
+    assert f"`coreRevision` 为 {revision}" in current
+    for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3")):
+        section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
+        assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
+        ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
+        if history:
+            xml = subprocess.check_output(["git", "show", f"{ref}:{manifest}"])
+            assert ET.fromstring(xml).findtext(".//{*}coreRevision") == expected, tag
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history", action="store_true",
-                        help="also resolve archived directories in a full Git checkout")
+                        help="also verify archived directories and IP manifests in a full Git checkout")
     args = parser.parse_args()
     os.chdir(ROOT)
     docs = list(Path().glob("*.md"))
@@ -133,13 +152,14 @@ def main():
     # The release title, download links, hardware diagram and monitor carry
     # the project version. The IP version in component.xml is independent.
     version, = re.findall(r"v\d+\.\d+\.\d+$", zh.splitlines()[0])
+    check_revisions(version, args.history)
     for guide in (en, read("docs/calibration.md"), read("docs/verification.md")):
         assert guide.splitlines()[0].endswith(" " + version), guide.splitlines()[0]
     for doc in (zh, en):
         assert f"]({REPO}/releases/tag/{version})" in doc
     for asset in (Path("docs/figures/core.svg"), MONITOR / "index.html"):
         assert version + "<" in read(asset), asset
-    for name in ("monitor", "monitor-fault", "monitor-paused"):
+    for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty"):
         path = Path(f"docs/figures/{name}.png")
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
         for doc in (zh, en, gallery):

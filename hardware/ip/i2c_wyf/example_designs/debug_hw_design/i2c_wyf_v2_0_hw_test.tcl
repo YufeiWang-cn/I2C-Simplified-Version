@@ -52,7 +52,24 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
             error "AXI readback mismatch: expected $expected, got $actual"
         }
     } result options]
-    i2c_wyf_debug::access $master $addr $saved
+    # A completed write need not have changed TX0. Verify restoration even
+    # after a pattern failure, preserving the original error if both fail.
+    set restore_code [catch {
+        i2c_wyf_debug::access $master $addr $saved
+        set restored [i2c_wyf_debug::access $master $addr]
+        if {$restored ne $saved} {
+            error "expected $saved, got $restored"
+        }
+    } restore_result restore_options]
+    if {$restore_code} {
+        set detail "AXI TX0 restore failed: $restore_result"
+        if {!$code} {
+            dict append restore_options -errorinfo "\n$detail"
+            return -options $restore_options $detail
+        }
+        append result "\n$detail"
+        dict append options -errorinfo "\n$detail"
+    }
     if {$code} {return -options $options $result}
     puts "PASS i2c_wyf AXI TX0 readback and restore"
 }

@@ -234,6 +234,51 @@ async function testPausedRecovery(page) {
     await page.waitForSelector("[data-type=offline]");
 }
 
+async function testEmptyChannel(page) {
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await page.selectOption("#channel", "1");
+    // Diagnostics belong in the log. They cannot identify an active sensor.
+    await page.evaluate(() => window.emitChunk("sensor=1 invalid RangeStatus=0\nunknown frame\n"));
+    await page.waitForFunction(() => document.getElementById("log").textContent.includes("unknown frame"));
+    assert.match(await page.textContent("#log"), /sensor=1 invalid RangeStatus=0/);
+    assert.equal(await page.textContent("#note"), "等待传感器 1 的数据。");
+    assert(await page.isDisabled("#save"));
+
+    await page.selectOption("#channel", "0");
+    await page.evaluate(() => window.emitChunk("sensor=1 failed at single range (rc=-3, ST=-20)\n"));
+    await page.waitForFunction(() => document.getElementById("channel").options[1].label.includes("已停止"));
+    assert.equal(await page.textContent("#note"), "等待传感器 0 的数据。");
+    await page.evaluate(() => window.emitChunk("1,352,352\n"));
+    await page.waitForFunction(() => sequence === 1);
+    await page.click("#freeze");
+    assert.match(await page.textContent("#log"), /sensor=1 failed/);
+    assert.equal(await page.textContent("#note"), "等待传感器 0 的数据。");
+    assert.equal(await page.getAttribute("#note", "data-state"), "");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#count"), "0");
+    assert.equal(await page.getAttribute("#freeze", "aria-pressed"), "true");
+
+    // A manual switch resumes the display and renders the selected channel.
+    await page.selectOption("#channel", "1");
+    assert.equal(await page.getAttribute("#freeze", "aria-pressed"), "false");
+    assert.equal(await page.textContent("#raw"), "352");
+    assert.equal(await page.textContent("#note"), "传感器 1 正在采样。");
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",1,,,,failed,single range,-3,-20,", "1,1,352,352,0,resume,,,,"
+    ]);
+    await page.selectOption("#channel", "0");
+    await page.evaluate(() => window.emitChunk("sensor=1 invalid RangeStatus=2\n"));
+    await page.waitForFunction(() => sequence === 2);
+    assert.equal(await page.textContent("#note"), "等待传感器 0 的数据。");
+    assert.equal(await page.textContent("#invalid"), "0");
+    await page.selectOption("#channel", "1");
+    assert.match(await page.textContent("#note"), /传感器 1 样本无效.*RangeStatus=2/);
+    assert.equal(await page.textContent("#invalid"), "1");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testFirmwareTrace(page, filename) {
     const trace = fs.readFileSync(filename, "ascii");
     await page.click("#connect");
@@ -282,9 +327,10 @@ async function main() {
         await testReconnect(page);
         await testTerminalFailure(page);
         await testPausedRecovery(page);
+        await testEmptyChannel(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, reconnect");
     } finally {
         await browser.close();
     }

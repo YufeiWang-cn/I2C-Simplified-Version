@@ -109,8 +109,8 @@ def firmware_tests(sanitize):
         flags.append("-fsanitize-undefined-trap-on-error")
     cc = strict_c99() + flags
 
-    def run_test(name, *sources):
-        exe = BUILD / (name + (".exe" if os.name == "nt" else ""))
+    def run_test(name, *sources, suffix=""):
+        exe = BUILD / (name + suffix + (".exe" if os.name == "nt" else ""))
         check(*cc, FW_TESTS / (name + ".c"), *sources, "-o", exe)
         check(exe)
 
@@ -136,15 +136,32 @@ def firmware_tests(sanitize):
 
     # ST's trace macros use GNU variadic syntax. Keep our C99 checks strict.
     objects = []
+    st_cc = [*compiler(), *flags, "-std=gnu99", "-Wno-unused-parameter"]
     for src in sorted((ST / "src").glob("*.c")):
         obj = BUILD / (src.stem + ".o")
-        check(*compiler(), *flags, "-std=gnu99", "-Wno-unused-parameter", "-c", src, "-o", obj)
+        check(*st_cc, "-c", src, "-o", obj)
         objects.append(obj)
     for src in [FW_TESTS / "sensor_model.c", *sorted(SENSOR.glob("*.c"))]:
         obj = BUILD / (src.stem + ".o")
         check(*cc, "-c", src, "-o", obj)
         objects.append(obj)
     run_test("test_sensor", *objects)
+    # Apply overrides to the translation unit that actually filters shots.
+    calibration = ST / "src/vl53l0x_api_calibration.c"
+    variant = BUILD / "calibration_expr.o"
+    run_test("test_calibration_thresholds", *objects)
+    check(*st_cc, "-DVL53L0X_CAL_TOLERANCE_MM=10+10", "-DVL53L0X_CAL_MIN_VALID=32|8",
+          "-c", calibration, "-o", variant)
+    # Separate outputs avoid reopening a just-executed binary on Windows.
+    run_test("test_calibration_thresholds",
+             *(variant if obj.stem == calibration.stem else obj for obj in objects),
+             suffix="_expr")
+    for name, value in (("MIN_VALID", "1-1"), ("MIN_VALID", "50+1"),
+                        ("TOLERANCE_MM", "0-1"), ("TOLERANCE_MM", "65535+1")):
+        macro = "VL53L0X_CAL_" + name
+        expect_failure(macro + " must be", *st_cc, f"-D{macro}={value}",
+                       "-fsyntax-only", calibration)
+    print("PASS: offset and crosstalk at +/-20 and +/-21 mm, threshold expressions and bounds")
     ranging_tests(cc, objects)
 
 

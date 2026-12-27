@@ -31,10 +31,16 @@ The Q3.13 rate register drops three fractional bits from the Q16.16 result. A ne
 
 The driver stages a valid rate while compensation is disabled and writes it once when enabling compensation. A failed write restores the previous cached rate without another bus access. The caller receives the new rate only on success. Reset and reinitialize the device after an I/O failure.
 
+At the default linearity gain of 1000 the device applies enabled compensation. For other gains, the device register is zero and the API uses the cached Q16.16 rate. A parameter query must keep software compensation enabled. Switching back to 1000 restores the enabled hardware rate after a successful write. All paths that enable device compensation check the nonzero Q3.13 range first. Parameter snapshots restore the enable flag together with the rate.
+
+Hardware readback reports the actual register value. For example, a requested Q16.16 rate of 1093 reads back as 1088. If the register matches the requested value after quantization, a read preserves the low three bits in the software cache. If the register has changed externally, a nonzero readback replaces the cached rate.
+
+The software path uses 64-bit products for the rate times the Q8.8 SPAD count and the gain-adjusted distance times the signal rate. A nonpositive residual signal or a result above 65535 in whole- or quarter-millimeter units invalidates an otherwise successful shot with `RangeStatus=2`. The application skips the sample. The result block spans 12 bytes from `0x14` through `0x1F`.
+
 ## Calibration quality check
 
 Both target-based calibrations request 50 unfiltered shots. An API error aborts the run. The local code computes the median distance among shots with `RangeStatus == 0`, then averages only shots within ±20 mm of that median. Signal and SPAD measurements stay paired with the corresponding distance. Fewer than 40 retained shots produce `VL53L0X_ERROR_RANGE_ERROR`.
 
-These are project defaults for a stationary target. They are independent of the display filter. To change the thresholds, compile `vl53l0x_api_calibration.c` with `-DVL53L0X_CAL_MIN_VALID=40` (1–50) and `-DVL53L0X_CAL_TOLERANCE_MM=20` (0–65535 mm) adjusted for your setup. The check cannot detect a consistently misplaced target.
+These are project defaults for a stationary target. They are independent of the display filter. To change the thresholds, compile `vl53l0x_api_calibration.c` with `-DVL53L0X_CAL_MIN_VALID=40` (1–50) and `-DVL53L0X_CAL_TOLERANCE_MM=20` (0–65535 mm) adjusted for your setup. Integer constant expressions such as `10+10` work for the tolerance. The [threshold regression](../../tests/firmware/test_calibration_thresholds.c) checks both edges of the inclusion window. The check cannot detect a consistently misplaced target.
 
 Compile all five C files as GNU C99 with `core/inc` and `software/lib/vl53l0x` on the include path. Run [the integration tests](../../tests/firmware/test_sensor.c) after updating the core.

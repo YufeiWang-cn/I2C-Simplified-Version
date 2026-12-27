@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="552" viewBox="0 0 1200 552" role="img" aria-labelledby="title desc">
+  <title id="title">软件串扰补偿 · 信号够不够用？</title>
+  <desc id="desc">线性增益为 999 的寄存器模型。信号为 4 MCPS，扣除 1.5 后剩余 2.5，100 毫米校正为 160 毫米。若串扰达到或超过信号，样本判为无效。</desc>
+  <style>
+    text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #e9f2ff; font-size: 21px }
+    .title { font-weight: 700; font-size: 29px }
+    .meta { font-family: Consolas, "DejaVu Sans Mono", monospace; fill: #a3b8d0; font-size: 19px }
+    .tag { fill: #8bc6ff; font-weight: 600 }
+    .bar { fill: #0c192b; font-size: 22px; font-weight: 700; text-anchor: middle }
+    .value { fill: #5eead4; font-weight: 700; font-size: 34px }
+    .warn { fill: #ffcd80 }
+    .hint { fill: #adbed4; font-size: 19px }
+  </style>
+  <rect width="1200" height="552" rx="18" fill="#0c192b"/>
+  <rect x="32" y="23" width="6" height="29" rx="3" fill="#5eead4"/>
+  <text class="title" x="53" y="47">软件串扰补偿 · 信号够不够用？</text>
+  <text class="meta" x="1168" y="45" text-anchor="end">REGISTER MODEL   /   GAIN 999</text>
+  <path d="M32 73H1168M32 477H1168" stroke="#29435e" stroke-width="2"/>
+  <text class="tag" x="42" y="116">输入信号 4 MCPS</text>
+  <text class="hint" x="1158" y="116" text-anchor="end">增益校正后距离 100 mm　·　以下信号速率单位均为 MCPS</text>
+  <rect x="32" y="140" width="1136" height="152" rx="14" fill="#12263d" stroke="#29435e"/>
+  <text x="58" y="180">1 个有效 SPAD × 1.5 = 1.5</text>
+  <rect x="58" y="202" width="640" height="58" rx="8" fill="#5eead4"/>
+  <path d="M458 202H690Q698 202 698 210V252Q698 260 690 260H458Z" fill="#ffcd80"/>
+  <text class="bar" x="258" y="239">剩余 2.5</text>
+  <text class="bar" x="578" y="239">串扰 1.5</text>
+  <text x="762" y="191">100 × 4 ÷ 2.5</text>
+  <text class="value" x="762" y="246">160 mm</text>
+  <text class="hint" x="948" y="242">送入滤波器</text>
+  <rect x="32" y="308" width="1136" height="148" rx="14" fill="#12263d" stroke="#29435e"/>
+  <text x="58" y="348">9 个有效 SPAD × 0.5 = 4.5</text>
+  <rect x="58" y="368" width="640" height="58" rx="8" fill="#ffcd80"/>
+  <text class="bar" x="378" y="405">串扰已超过全部输入信号</text>
+  <text x="762" y="359">4 − 4.5 ≤ 0</text>
+  <text class="value warn" x="762" y="414">无效</text>
+  <text class="hint" x="872" y="409">RangeStatus = 2</text>
+  <text class="hint" x="42" y="521">先检查剩余信号，再做除法。结果超过 16 位时也丢弃该样本，继续下一次测量。</text>
+</svg>

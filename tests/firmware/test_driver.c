@@ -9,6 +9,7 @@
 static u32 regs[24], outcome;
 static unsigned commands, recoveries, writes, rx_reads, busy_reads;
 static int drop_tx;
+static unsigned drop_tx_write, restore_mask, corrupt_restore_at;
 static IrqTransfer *irq_bus;
 static unsigned sleeps;
 static int complete_while_masked;
@@ -23,6 +24,7 @@ static void reset(void)
     commands = recoveries = writes = rx_reads = busy_reads = 0;
     outcome = 2U;
     drop_tx = 0;
+    drop_tx_write = restore_mask = corrupt_restore_at = 0;
     irq_bus = NULL;
     sleeps = 0;
     complete_while_masked = 0;
@@ -42,6 +44,12 @@ u32 Xil_In32(UINTPTR address)
     assert(offset < sizeof regs && offset % 4U == 0U);
     if (offset >= 0x50U)
         ++rx_reads;
+    /* Two four-word patterns and four restore writes must precede verification. */
+    if (offset >= 0x40U && offset < 0x50U && writes == 12U) {
+        restore_mask |= 1U << ((offset - 0x40U) / 4U);
+        if (offset == corrupt_restore_at)
+            return REG(offset) ^ 1U;
+    }
     if (offset == 0x14U && busy_reads) {
         advance_command();
         return 1U;
@@ -59,7 +67,7 @@ void Xil_Out32(UINTPTR address, u32 value)
         return;
     }
     if (offset >= 0x40U && offset < 0x50U) {
-        if (!drop_tx)
+        if (!drop_tx && writes != drop_tx_write)
             REG(offset) = value;
         return;
     }
@@ -133,10 +141,31 @@ static void test_selftest(void)
         REG(i) = 0x12345600U + i;
     memcpy(saved, regs, sizeof saved);
     assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_SUCCESS);
-    assert(!memcmp(saved, regs, sizeof saved));
+    assert(restore_mask == 0xfU && !memcmp(saved, regs, sizeof saved));
     drop_tx = 1;
     assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_FAILURE);
     assert(!memcmp(saved, regs, sizeof saved) && !commands && !recoveries);
+
+    /* Drop one write at a time. Even a failed pattern comparison must
+     * still restore and verify all words, including those after a fault. */
+    for (unsigned n = 12; n > 0; --n) {
+        reset();
+        memcpy(regs, saved, sizeof saved);
+        drop_tx_write = n;
+        assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_FAILURE);
+        assert(writes == 12 && restore_mask == 0xfU && !commands && !recoveries);
+        if (n > 8) {
+            unsigned index = 0x40U / 4U + n - 9U;
+            assert(regs[index] != saved[index]);
+            regs[index] = saved[index]; /* Exclude only the lost restore. */
+        }
+        assert(!memcmp(saved, regs, sizeof saved));
+    }
+    reset();
+    memcpy(regs, saved, sizeof saved);
+    corrupt_restore_at = 0x40U;
+    assert(I2C_WYF_Reg_SelfTest((void *)BASE) == XST_FAILURE);
+    assert(restore_mask == 0xfU && !memcmp(saved, regs, sizeof saved));
 }
 
 static void test_payload(void)
@@ -261,6 +290,6 @@ int main(void)
     test_completion();
     test_errors();
     test_irq_demo();
-    puts("PASS: AXI driver bounds, 1..16 bytes, asynchronous completion, IRQ and recovery");
+    puts("PASS: AXI driver bounds, 1..16 bytes, TX restore, asynchronous completion, IRQ and recovery");
     return 0;
 }

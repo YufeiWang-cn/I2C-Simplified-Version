@@ -28,7 +28,9 @@ function updateNote() {
     if (source === "offline") note.textContent = messages[messages.length - 1];
     else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (sensor?.state === "ready") note.textContent = `传感器 ${id} 已就绪，等待采样。`;
-    else if (source === "live" && last) {
+    // The global UART log can contain messages from the other channel.
+    else if (source === "live" && !last) note.textContent = `等待传感器 ${id} 的数据。`;
+    else if (source === "live") {
         note.textContent = last.raw === null
             ? `传感器 ${id} 样本无效 · RangeStatus=${last.status}`
             : `传感器 ${id} 正在采样${paused ? "，数值与曲线已暂停刷新" : ""}。`;

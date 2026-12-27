@@ -307,6 +307,204 @@ static void test_xtalk_limits(void)
     }
 }
 
+static void test_software_xtalk(void)
+{
+    /* Gain 999 moves compensation out of the sensor. Pair each distance
+     * with its effective SPAD count in Q8.8. The four bad shots must not
+     * enter the two-sample mean or stop the next measurement. */
+    static const uint16_t shots[] = {100, 100, 100, 100, 256, 1200};
+    static const uint16_t spads[] = {256, 9 * 256, 8 * 256, 64 * 256, 256, 256};
+    static const struct {
+        uint16_t signal_q7;
+        uint32_t rate_q16;
+    } invalid[] = {
+        {4 << 7, 32768},  /* 4 - 9 * 0.5 < 0 */
+        {4 << 7, 32768},  /* 4 - 8 * 0.5 = 0 */
+        {4 << 7, 4 << 16}, /* SPAD product equals 2^32 before scaling */
+        {2 << 7, 255 << 9} /* Positive denominator, corrected range 65536 */
+    };
+    const VL53L0X_FilterConfig cfg = { .mode = VL53L0X_FILTER_MEAN, .window = 2 };
+    const VL53L0X_Profile saved = {7, 0, 0, 98304}; /* 1.5 MCPS */
+    VL53L0X_Context ctx;
+    VL53L0X_Reading reading;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    assert(VL53L0X_SetFilter(&ctx, &cfg) == 0);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(!word(0x20));
+    sensor.samples = shots;
+    sensor.sample_spads_q8 = spads;
+    sensor.sample_count = sizeof shots / sizeof shots[0];
+    sensor.signal = 4 << 7;
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(reading.raw_mm == 160 && reading.filtered_mm == 160);
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        sensor.signal = invalid[i].signal_q7;
+        assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, invalid[i].rate_q16) == 0);
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+        assert(ctx.ready && ctx.range_status == 2 && !sensor.regs[0][0x13]);
+        assert(ctx.dev.Data.LastRangeMeasure.RangeStatus == 2);
+        assert(reading.raw_mm == 160 && reading.filtered_mm == 160);
+        assert(ctx.history.count == 1 && ctx.history.consecutive_invalid == i + 1);
+    }
+    sensor.signal = 64 << 7;
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, 8192) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    /* 1199 * (64 << 16) exceeds 32 bits. */
+    assert(reading.raw_mm == 1201 && reading.filtered_mm == 681);
+    assert(!ctx.history.consecutive_invalid && !ctx.range_status);
+
+    /* A ratio of 257 at 255 mm still fits. Isolate the arithmetic from
+     * the sigma limit at this artificial edge of the register format. */
+    assert(VL53L0X_SetLimitCheckEnable(&ctx.dev, VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE, 0) == 0);
+    sensor.distance_mm = 255;
+    sensor.signal = 257;
+    /* The model defaults to 32 SPADs after the scripted shots. */
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, 4096) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == UINT16_MAX);
+}
+
+static void test_xtalk_gain_switch(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 98304};
+    static const uint16_t shots[] = {400, 400, 400, 400, 400};
+    static const uint16_t spads[] = {384, 384, 768, 384, 384};
+    VL53L0X_Context ctx;
+    VL53L0X_RangingMeasurementData_t result = {0};
+    VL53L0X_DeviceParameters_t params;
+    FixPoint1616_t rate;
+    uint8_t enabled;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    assert(VL53L0X_SetRangeFractionEnable(&ctx.dev, 1) == 0);
+    /* The model returns quarter-mm register units. Gain 1000 must not
+     * correct hardware-compensated data a second time. */
+    sensor.samples = shots;
+    sensor.sample_spads_q8 = spads;
+    sensor.sample_count = sizeof shots / sizeof shots[0];
+    sensor.signal = 4 << 7;
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+    assert(!result.RangeStatus && result.RangeMilliMeter == 100);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(VL53L0X_GetXTalkCompensationRateMegaCps(&ctx.dev, &rate) == 0);
+    assert(rate == saved.xtalk_q16 && !word(0x20));
+    assert(VL53L0X_GetXTalkCompensationEnable(&ctx.dev, &enabled) == 0 && enabled);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &params) == 0);
+    assert(params.XTalkCompensationEnable && params.XTalkCompensationRateMegaCps == rate);
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+    /* 400 * 4 / (4 - 1.5 * 1.5) gives 914 quarter-mm units. */
+    assert(!result.RangeStatus && result.RangeMilliMeter == 228);
+    assert(result.RangeFractionalPart == 128);
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+    assert(result.RangeStatus == 2 && !result.RangeMilliMeter && !result.RangeFractionalPart);
+    /* The same shot with a hardware phase failure keeps that status. */
+    sensor.regs[0][0x14] = VL53L0X_DEVICEERROR_RANGEPHASECHECK << 3;
+    assert(VL53L0X_GetRangingMeasurementData(&ctx.dev, &result) == 0);
+    assert(result.RangeStatus == 4);
+    assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 0) == 0);
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+    assert(!result.RangeStatus && result.RangeMilliMeter == 100);
+    assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 1) == 0);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+    assert(word(0x20) == (saved.xtalk_q16 >> 3));
+    assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
+    assert(!result.RangeStatus && result.RangeMilliMeter == 100);
+
+    /* A failed handover must leave the previous gain in effect. */
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, 8U << 16) == 0);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(ctx.dev.Data.LinearityCorrectiveGain == 999 && !word(0x20));
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, saved.xtalk_q16) == 0);
+    sensor.io_error = I2C_WYF_NACK;
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == VL53L0X_ERROR_CONTROL_INTERFACE);
+    assert(ctx.dev.Data.LinearityCorrectiveGain == 999 && ctx.dev.io_error == I2C_WYF_NACK);
+}
+
+static void test_xtalk_register(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 1093};
+    VL53L0X_Context ctx;
+    VL53L0X_Reading reading;
+    FixPoint1616_t rate;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    sensor.signal = 4 << 7;
+    sensor.distance_mm = 1200;
+
+    /* A read of the quantized register must not lose the three low
+     * bits needed by software when switching back to gain 999. */
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 1383);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+    assert(VL53L0X_GetXTalkCompensationRateMegaCps(&ctx.dev, &rate) == 0);
+    assert(rate == 1088 && word(0x20) == 136);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 1383);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+    sensor.regs[0][0x21] = 137; /* An external change must update the cache. */
+    assert(VL53L0X_GetXTalkCompensationRateMegaCps(&ctx.dev, &rate) == 0);
+    assert(rate == 1096 && ctx.dev.Data.CurrentParameters.XTalkCompensationRateMegaCps == rate);
+
+    /* Reject both a zero and a nonzero wrapped register value. */
+    static const uint32_t invalid[] = {7, 524288, 524296};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        unsigned writes = sensor.writes;
+        assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, invalid[i]) ==
+               VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes && word(0x20) == 137);
+        assert(ctx.dev.Data.CurrentParameters.XTalkCompensationRateMegaCps == rate);
+        assert(ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+
+        assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+        assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, invalid[i]) == 0);
+        assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 0) == 0);
+        assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+        writes = sensor.writes;
+        assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 1) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes && !word(0x20));
+        assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+        assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, rate) == 0);
+        assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 1) == 0);
+    }
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(&ctx.dev, 0) == 0);
+    assert(!word(0x20) && !ctx.dev.Data.CurrentParameters.XTalkCompensationEnable);
+}
+
+static void test_xtalk_parameter_restore(void)
+{
+    const VL53L0X_Profile saved = {7, 0, 0, 32768};
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t on, off;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 999) == 0);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &on) == 0);
+    assert(on.XTalkCompensationEnable && on.XTalkCompensationRateMegaCps == 32768);
+    assert(VL53L0X_SetXTalkCompensationEnable(&ctx.dev, 0) == 0);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &off) == 0);
+    assert(!off.XTalkCompensationEnable && off.XTalkCompensationRateMegaCps == 32768);
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &on) == 0);
+    assert(ctx.dev.Data.CurrentParameters.XTalkCompensationEnable && !word(0x20));
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &off) == 0);
+    assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable && !word(0x20));
+
+    /* Restoring disabled settings must never briefly enable the staged
+     * rate or write a truncated value even when hardware was enabled. */
+    assert(VL53L0X_SetLinearityCorrectiveGain(&ctx.dev, 1000) == 0);
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &on) == 0);
+    assert(word(0x20) == (32768 >> 3));
+    off.XTalkCompensationRateMegaCps = 524296;
+    sensor.nonzero_xtalk_writes = 0;
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &off) == 0);
+    assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable && !word(0x20));
+    assert(!sensor.nonzero_xtalk_writes);
+    off.XTalkCompensationEnable = 1;
+    assert(VL53L0X_SetDeviceParameters(&ctx.dev, &off) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(!ctx.dev.Data.CurrentParameters.XTalkCompensationEnable && !word(0x20));
+    assert(!sensor.nonzero_xtalk_writes);
+}
+
 static void test_init_errors(void)
 {
     sensor_reset();
@@ -797,6 +995,10 @@ int main(void)
     test_offset_precision();
     test_xtalk_precision();
     test_xtalk_limits();
+    test_software_xtalk();
+    test_xtalk_gain_switch();
+    test_xtalk_register();
+    test_xtalk_parameter_restore();
     test_init_errors();
     test_calibration_quality();
     test_reference_and_poll_limits();

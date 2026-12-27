@@ -274,6 +274,28 @@ VL53L0X_Error VL53L0X_GetOffsetCalibrationDataMicroMeter(VL53L0X_DEV Dev,
 	return Status;
 }
 
+/* Commit the pair in one write. Only hardware compensation consumes a
+ * nonzero Q3.13 rate. Keep the requested Q16.16 rate for software use. */
+static VL53L0X_Error set_xtalk(VL53L0X_DEV Dev, uint16_t gain,
+		uint8_t enabled, FixPoint1616_t rate)
+{
+	VL53L0X_Error status;
+	uint16_t value = 0;
+
+	if (enabled && gain == 1000) {
+		if (rate < 8U || rate >= (8U << 16))
+			return VL53L0X_ERROR_INVALID_PARAMS;
+		value = VL53L0X_FIXPOINT1616TOFIXPOINT313(rate);
+	}
+	status = VL53L0X_WrWord(Dev,
+		VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, value);
+	if (status == VL53L0X_ERROR_NONE) {
+		VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps, rate);
+		VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable, !!enabled);
+	}
+	return status;
+}
+
 VL53L0X_Error VL53L0X_SetLinearityCorrectiveGain(VL53L0X_DEV Dev,
 	int16_t LinearityCorrectiveGain)
 {
@@ -282,16 +304,17 @@ VL53L0X_Error VL53L0X_SetLinearityCorrectiveGain(VL53L0X_DEV Dev,
 
 	if ((LinearityCorrectiveGain < 0) || (LinearityCorrectiveGain > 1000))
 		Status = VL53L0X_ERROR_INVALID_PARAMS;
-	else {
+	else if (LinearityCorrectiveGain != PALDevDataGet(Dev, LinearityCorrectiveGain)) {
+		/* Software correction needs the uncorrected signal. Restore the
+		 * enabled rate when handing compensation back to the device. */
+		Status = set_xtalk(Dev, LinearityCorrectiveGain,
+			PALDevDataGet(Dev, CurrentParameters).XTalkCompensationEnable,
+			PALDevDataGet(Dev, CurrentParameters).XTalkCompensationRateMegaCps);
+	}
+
+	if (Status == VL53L0X_ERROR_NONE)
 		PALDevDataSet(Dev, LinearityCorrectiveGain,
 			LinearityCorrectiveGain);
-
-		if (LinearityCorrectiveGain != 1000) {
-			/* Disable FW Xtalk */
-			Status = VL53L0X_WrWord(Dev,
-			VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, 0);
-		}
-	}
 
 	LOG_FUNCTION_END(Status);
 	return Status;
@@ -804,7 +827,8 @@ VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 
 
 	if (Status == VL53L0X_ERROR_NONE)
-		Status = VL53L0X_SetXTalkCompensationRateMegaCps(Dev,
+		Status = set_xtalk(Dev, PALDevDataGet(Dev, LinearityCorrectiveGain),
+			pDeviceParameters->XTalkCompensationEnable,
 			pDeviceParameters->XTalkCompensationRateMegaCps);
 
 
@@ -857,11 +881,12 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 
 
 	if (Status == VL53L0X_ERROR_NONE)
-		pDeviceParameters->XTalkCompensationEnable = 0;
-
-	if (Status == VL53L0X_ERROR_NONE)
 		Status = VL53L0X_GetXTalkCompensationRateMegaCps(Dev,
 			&(pDeviceParameters->XTalkCompensationRateMegaCps));
+
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = VL53L0X_GetXTalkCompensationEnable(Dev,
+			&pDeviceParameters->XTalkCompensationEnable);
 
 
 	if (Status == VL53L0X_ERROR_NONE)
@@ -1400,36 +1425,12 @@ VL53L0X_Error VL53L0X_GetInterMeasurementPeriodMilliSeconds(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetXTalkCompensationEnable(VL53L0X_DEV Dev,
 	uint8_t XTalkCompensationEnable)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	FixPoint1616_t TempFix1616;
-	uint16_t LinearityCorrectiveGain;
-
+	VL53L0X_Error Status;
 	LOG_FUNCTION_START("");
 
-	LinearityCorrectiveGain = PALDevDataGet(Dev, LinearityCorrectiveGain);
-
-	if ((XTalkCompensationEnable == 0)
-		|| (LinearityCorrectiveGain != 1000)) {
-		TempFix1616 = 0;
-	} else {
-		VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
-			TempFix1616);
-	}
-
-	/* the following register has a format 3.13 */
-	Status = VL53L0X_WrWord(Dev,
-	VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS,
-		VL53L0X_FIXPOINT1616TOFIXPOINT313(TempFix1616));
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		if (XTalkCompensationEnable == 0) {
-			VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable,
-				0);
-		} else {
-			VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable,
-				1);
-		}
-	}
+	Status = set_xtalk(Dev, PALDevDataGet(Dev, LinearityCorrectiveGain),
+		XTalkCompensationEnable,
+		PALDevDataGet(Dev, CurrentParameters).XTalkCompensationRateMegaCps);
 
 	LOG_FUNCTION_END(Status);
 	return Status;
@@ -1453,34 +1454,17 @@ VL53L0X_Error VL53L0X_SetXTalkCompensationRateMegaCps(VL53L0X_DEV Dev,
 	FixPoint1616_t XTalkCompensationRateMegaCps)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t Temp8;
-	uint16_t LinearityCorrectiveGain;
-	uint16_t data;
+	uint8_t enabled;
 	LOG_FUNCTION_START("");
 
-	VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationEnable, Temp8);
-	LinearityCorrectiveGain = PALDevDataGet(Dev, LinearityCorrectiveGain);
-
-	if (Temp8 == 0) { /* disabled write only internal value */
+	VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationEnable, enabled);
+	if (!enabled) {
+		/* Stage the value for the next enable without bus traffic. */
 		VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
 			XTalkCompensationRateMegaCps);
 	} else {
-		/* the following register has a format 3.13 */
-		if (LinearityCorrectiveGain == 1000) {
-			data = VL53L0X_FIXPOINT1616TOFIXPOINT313(
-				XTalkCompensationRateMegaCps);
-		} else {
-			data = 0;
-		}
-
-		Status = VL53L0X_WrWord(Dev,
-		VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, data);
-
-		if (Status == VL53L0X_ERROR_NONE) {
-			VL53L0X_SETPARAMETERFIELD(Dev,
-				XTalkCompensationRateMegaCps,
-				XTalkCompensationRateMegaCps);
-		}
+		Status = set_xtalk(Dev, PALDevDataGet(Dev, LinearityCorrectiveGain),
+			XTalkCompensationRateMegaCps != 0, XTalkCompensationRateMegaCps);
 	}
 
 	LOG_FUNCTION_END(Status);
@@ -1491,28 +1475,28 @@ VL53L0X_Error VL53L0X_GetXTalkCompensationRateMegaCps(VL53L0X_DEV Dev,
 	FixPoint1616_t *pXTalkCompensationRateMegaCps)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint16_t Value;
-	FixPoint1616_t TempFix1616;
-
+	FixPoint1616_t cached;
+	uint16_t value = 0;
+	uint16_t gain = PALDevDataGet(Dev, LinearityCorrectiveGain);
 	LOG_FUNCTION_START("");
 
-	Status = VL53L0X_RdWord(Dev,
-	VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, (uint16_t *)&Value);
+	VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps, cached);
+	/* Software mode deliberately holds the device register at zero. */
+	if (gain == 1000)
+		Status = VL53L0X_RdWord(Dev,
+			VL53L0X_REG_CROSSTALK_COMPENSATION_PEAK_RATE_MCPS, &value);
 	if (Status == VL53L0X_ERROR_NONE) {
-		if (Value == 0) {
-			/* the Xtalk is disabled return value from memory */
-			VL53L0X_GETPARAMETERFIELD(Dev,
-				XTalkCompensationRateMegaCps, TempFix1616);
-			*pXTalkCompensationRateMegaCps = TempFix1616;
-			VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable,
-				0);
+		if (gain == 1000)
+			VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable, value != 0);
+		if (value) {
+			/* Report the device value. Preserve the three low bits for
+			 * software unless the register was changed externally. */
+			*pXTalkCompensationRateMegaCps = VL53L0X_FIXPOINT313TOFIXPOINT1616(value);
+			if ((cached >> 3) != value)
+				VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationRateMegaCps,
+					*pXTalkCompensationRateMegaCps);
 		} else {
-			TempFix1616 = VL53L0X_FIXPOINT313TOFIXPOINT1616(Value);
-			*pXTalkCompensationRateMegaCps = TempFix1616;
-			VL53L0X_SETPARAMETERFIELD(Dev,
-				XTalkCompensationRateMegaCps, TempFix1616);
-			VL53L0X_SETPARAMETERFIELD(Dev, XTalkCompensationEnable,
-				1);
+			*pXTalkCompensationRateMegaCps = cached;
 		}
 	}
 
@@ -2367,6 +2351,24 @@ VL53L0X_Error VL53L0X_WaitDeviceReadyForNewMeasurement(VL53L0X_DEV Dev,
 }
 
 
+/* Keep the device's whole- or quarter-mm units until the final split.
+ * Both the Q16.16 rate times Q8.8 SPADs and range times signal can
+ * exceed 32 bits. A nonpositive residual cannot yield a valid range. */
+static int compensate_range(uint16_t *range, FixPoint1616_t signal,
+		FixPoint1616_t rate, uint16_t spads_q8)
+{
+	uint64_t xtalk = ((uint64_t)rate * spads_q8) >> 8;
+	uint64_t corrected;
+
+	if (xtalk >= signal)
+		return 0;
+	corrected = ((uint64_t)*range * signal) / (signal - xtalk);
+	if (corrected > UINT16_MAX)
+		return 0;
+	*range = (uint16_t)corrected;
+	return 1;
+}
+
 VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 	VL53L0X_RangingMeasurementData_t *pRangingMeasurementData)
 {
@@ -2377,33 +2379,24 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 	uint8_t XTalkCompensationEnable;
 	uint16_t AmbientRate;
 	FixPoint1616_t SignalRate;
-	uint16_t XTalkCompensationRateMegaCps;
+	FixPoint1616_t XTalkCompensationRateMegaCps;
 	uint16_t EffectiveSpadRtnCount;
-	uint16_t tmpuint16;
-	uint16_t XtalkRangeMilliMeter;
+	uint16_t range;
 	uint16_t LinearityCorrectiveGain;
 	uint8_t localBuffer[12];
 	VL53L0X_RangingMeasurementData_t LastRangeDataBuffer;
 
 	LOG_FUNCTION_START("");
 
-	/*
-	 * use multi read even if some registers are not useful, result will
-	 * be more efficient
-	 * start reading at 0x14 dec20
-	 * end reading at 0x21 dec33 total 14 bytes to read
-	 */
-	Status = VL53L0X_ReadMulti(Dev, 0x14, localBuffer, 12);
+	/* Read the 12-byte result block (0x14 through 0x1f) in one burst. */
+	Status = VL53L0X_ReadMulti(Dev, 0x14, localBuffer, sizeof localBuffer);
 
 	if (Status == VL53L0X_ERROR_NONE) {
 
 		pRangingMeasurementData->ZoneId = 0; /* Only one zone */
 		pRangingMeasurementData->TimeStamp = 0; /* Not Implemented */
 
-		tmpuint16 = VL53L0X_MAKEUINT16(localBuffer[11], localBuffer[10]);
-		/* cut1.1 if SYSTEM__RANGE_CONFIG if 1 range is 2bits fractional
-		 *(format 11.2) else no fractional
-		 */
+		range = VL53L0X_MAKEUINT16(localBuffer[11], localBuffer[10]);
 
 		pRangingMeasurementData->MeasurementTimeUsec = 0;
 
@@ -2434,8 +2427,8 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 
 		if (LinearityCorrectiveGain != 1000) {
 
-			tmpuint16 = (uint16_t)((LinearityCorrectiveGain
-				* tmpuint16 + 500) / 1000);
+			range = (uint16_t)(((uint32_t)LinearityCorrectiveGain
+				* range + 500U) / 1000U);
 
 			/* Implement Xtalk */
 			VL53L0X_GETPARAMETERFIELD(Dev,
@@ -2444,38 +2437,25 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 			VL53L0X_GETPARAMETERFIELD(Dev, XTalkCompensationEnable,
 				XTalkCompensationEnable);
 
-			if (XTalkCompensationEnable) {
-
-				if ((SignalRate
-					- ((XTalkCompensationRateMegaCps
-					* EffectiveSpadRtnCount) >> 8))
-					<= 0) {
-					if (RangeFractionalEnable)
-						XtalkRangeMilliMeter = 8888;
-					else
-						XtalkRangeMilliMeter = 8888
-							<< 2;
-				} else {
-					XtalkRangeMilliMeter =
-					(tmpuint16 * SignalRate)
-						/ (SignalRate
-						- ((XTalkCompensationRateMegaCps
-						* EffectiveSpadRtnCount)
-						>> 8));
-				}
-
-				tmpuint16 = XtalkRangeMilliMeter;
+			if (XTalkCompensationEnable &&
+			    !compensate_range(&range, SignalRate,
+				    XTalkCompensationRateMegaCps, EffectiveSpadRtnCount)) {
+				/* Let the PAL report signal failure (RangeStatus 2)
+				 * without masking an existing device error. */
+				range = 0;
+				if (((DeviceRangeStatus & 0x78) >> 3) ==
+				    VL53L0X_DEVICEERROR_RANGECOMPLETE)
+					DeviceRangeStatus = VL53L0X_DEVICEERROR_MSRCNOTARGET << 3;
 			}
 
 		}
 
 		if (RangeFractionalEnable) {
-			pRangingMeasurementData->RangeMilliMeter =
-				(uint16_t)((tmpuint16) >> 2);
+			pRangingMeasurementData->RangeMilliMeter = range >> 2;
 			pRangingMeasurementData->RangeFractionalPart =
-				(uint8_t)((tmpuint16 & 0x03) << 6);
+				(uint8_t)((range & 0x03) << 6);
 		} else {
-			pRangingMeasurementData->RangeMilliMeter = tmpuint16;
+			pRangingMeasurementData->RangeMilliMeter = range;
 			pRangingMeasurementData->RangeFractionalPart = 0;
 		}
 

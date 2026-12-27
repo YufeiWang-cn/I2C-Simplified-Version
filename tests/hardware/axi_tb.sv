@@ -109,6 +109,33 @@ module axi_tb;
     always @(negedge sda) if (reset_n && scl) starts = starts + 1;
     always @(posedge sda) if (reset_n && scl) stops = stops + 1;
 
+    // Exercise the BSP's two TX patterns with an outstanding completion.
+    // The following 16-byte transfer must send the original payload.
+    task automatic check_tx_restore;
+        reg [31:0] saved [0:3];
+        reg [31:0] pattern;
+        for (integer i = 0; i < 4; i++) begin
+            saved[i] = 32'h83828180 + i * 32'h04040404;
+            read_reg(TX0 + 4*i, saved[i]);
+        end
+        for (integer pass = 0; pass < 2; pass++) begin
+            pattern = pass ? 32'h5aa55aa5 : 32'ha55aa55a;
+            for (integer i = 0; i < 4; i++)
+                write_reg(TX0 + 4*i, pattern ^ (4*i));
+            for (integer i = 0; i < 4; i++)
+                read_reg(TX0 + 4*i, pattern ^ (4*i));
+        end
+        for (integer i = 0; i < 4; i++)
+            write_reg(TX0 + 4*i, saved[i]);
+        for (integer i = 0; i < 4; i++)
+            read_reg(TX0 + 4*i, saved[i]);
+        read_reg(RX0, 32'hee);
+        read_reg(STATUS, 2);
+        read_reg(IRQ_PENDING, 1);
+        if (irq !== 1 || starts != 3 || stops != 2)
+            $fatal(1, "TX self-test disturbed the bus or pending completion");
+    endtask
+
     initial #6000000 $fatal(1, "AXI test timed out");
 
     initial begin
@@ -226,6 +253,7 @@ module axi_tb;
         write_reg(LENGTH, 16);
         for (integer i = 0; i < 16; i += 4)
             write_reg(TX0 + i, 32'h83828180 + i * 32'h01010101);
+        check_tx_restore();
         read_reg(TX, 32'h83828180);
         write_reg(ENABLE, 1);
         if (irq !== 0) $fatal(1, "New command did not drop IRQ");
@@ -287,7 +315,7 @@ module axi_tb;
         write_reg(IRQ_ENABLE, 0);
         if (irq !== 0) $fatal(1, "Interrupt mask failed");
         read_reg(IRQ_PENDING, 1);
-        $display("PASS axi_tb: split channels, strobes, stalls, bounds, IRQ, bursts, recovery");
+        $display("PASS axi_tb: split channels, strobes, stalls, bounds, TX restore, IRQ, bursts, recovery");
         $finish;
     end
 endmodule

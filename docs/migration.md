@@ -1,15 +1,26 @@
 # 工程迁移
 
+## 从 v2.0.3 升级到 v2.0.4
+
+**原硬件可以沿用。** [IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 4。IP 接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE` 和串口格式均未改变。硬件配置相同的 v2.0.3 工程可以沿用比特流与 XSA。
+
+| 已有工程 | 需要更新的内容 |
+| --- | --- |
+| 测距或校准 | 替换 [ST 核心](../third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾使用表达式定义校准阈值，请核对阈值和此前的标定结果。保存的参数不会自动重算 |
+| BSP 自检 | 在 Vivado 刷新 IP 目录。确认 Vitis 使用[新版驱动源码](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)，重新生成并编译 BSP，再清理并重建应用。若手动导入驱动，请同步替换自检文件，避免工程仍链接旧副本 |
+| JTAG 自检 | 在独占 AXI 主机且控制器空闲时，重新加载[新版 Tcl 脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。恢复后会读回 TX0，失败时先检查报错和寄存器内容 |
+| PC 监视器 | 先导出记录，替换整个 [tools/monitor](../tools/monitor) 并刷新。页眉应显示 `v2.0.4`。两路设备消息都可在下方展开查看 |
+
+以下小节保留历史升级步骤。各节所列修订号对应当时的版本。直接升级到当前版本时，使用上表的封装和驱动。
+
 ## 从 v2.0.2 升级到 v2.0.3
 
 **接口兼容性**　IP 仍为 `xilinx.com:user:i2c_wyf:2.0`，封装的 `coreRevision` 为 3。AXI 寄存器、驱动接口、`WYF_PROFILE` 和串口格式不变。`VERSION=0x00020000` 只能区分接口版本。
 
 1. **独立 RTL**　替换 [RTL 源文件](../hardware/ip/i2c_wyf/rtl)，重新综合、实现并生成比特流。以前可能跨过 `0xFF` 的访问现在立即返回 `0x12`。确认上层请求满足 [8 位寄存器边界](../README.md#硬件结构)，按目标器件的寄存器规则拆分访问。
-2. **Vivado IP**　刷新 IP Catalog，检查 [component.xml](../hardware/ip/i2c_wyf/component.xml) 的封装修订号。重新生成 IP 输出、比特流和 XSA，在 Vitis 更新硬件描述。AXI 封装原本就有跨界保护。若只更新固件和监视器，原 v2.0.2 硬件可继续使用，但其中的独立核心不含本次 RTL 修改。
+2. **Vivado IP**　刷新 IP Catalog，检查 [v2.0.3 的 component.xml](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/ca4969647cf2d8eef32e4eef4de7d4d66fd720be/hardware/ip/i2c_wyf/component.xml) 的封装修订号。重新生成 IP 输出、比特流和 XSA，在 Vitis 更新硬件描述。AXI 封装原本就有跨界保护。若只更新固件和监视器，原 v2.0.2 硬件可继续使用，但其中的独立核心不含本次 RTL 修改。
 3. **Vitis**　同时更新[应用](../software/apps/ranging)、[传感器库](../software/lib/vl53l0x)及 [ST 核心](../third_party/vl53l0x)。保留本机的配置和逐颗校准参数，清理并重编整个应用。已有灰靶系数不会自动重算。要采用新算法，请在原装配条件下按[灰靶步骤](calibration.md#3-最终盖板的串扰校准)重新标定，并保存新参数。
-4. **浏览器**　先导出记录，替换整个 [tools/monitor](../tools/monitor) 后刷新页面。页眉应显示 `v2.0.3`。暂停时状态提示保持实时更新，距离和曲线在恢复显示后刷新。
-
-下方各节记录旧版本之间的差异。从更早版本升级时，也要检查对应的配置、目录和重编译要求。
+4. **浏览器**　先导出记录，替换整个 [v2.0.3 监视器](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/ca4969647cf2d8eef32e4eef4de7d4d66fd720be/tools/monitor) 后刷新页面。页眉应显示 `v2.0.3`。暂停时状态提示保持实时更新，距离和曲线在恢复显示后刷新。
 
 ## 从 v2.0.1 升级到 v2.0.2
 
@@ -23,14 +34,14 @@
 
 先看仓库根目录。若已有 `hardware/` 和 `software/`，你使用的是[重构版 v2.0](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/482a9c60a59f405a7d1bf1cb0b9f216054ca83fc) 的布局，直接更新以下三项即可。
 
-1. **Vivado**　刷新 [IP 目录](../hardware/ip/i2c_wyf)，检查 [component.xml](../hardware/ip/i2c_wyf/component.xml) 的 `coreRevision` 为 `2`，核对工程引用的源文件，重新生成输出产品、比特流和 XSA。IP 仍为 `xilinx.com:user:i2c_wyf:2.0`，`VERSION=0x00020000` 只能确认接口兼容，不能判断是否含本次总线清除修复。
+1. **Vivado**　刷新 [v2.0.1 的 IP 目录](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/f80e5de8ce30739043b126f1e75c82c6133d43f4/hardware/ip/i2c_wyf)，检查 [同版 component.xml](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/f80e5de8ce30739043b126f1e75c82c6133d43f4/hardware/ip/i2c_wyf/component.xml) 的 `coreRevision` 为 `2`，核对工程引用的源文件，重新生成输出产品、比特流和 XSA。IP 仍为 `xilinx.com:user:i2c_wyf:2.0`，`VERSION=0x00020000` 只能确认接口兼容，不能判断是否含本次总线清除修复。
 2. **Vitis**　更新平台硬件描述，清理并重建 BSP 和应用。同步替换[项目库](../software/lib/vl53l0x)和 [ST 核心](../third_party/vl53l0x)，把本机的基地址、滤波和校准定义合并到新版 [board_config.h](../software/apps/ranging/board_config.h)。重新配置 FPGA 并下载新 ELF。
 3. **串口监视器**　先导出需要的 CSV，更新整个 [tools/monitor](../tools/monitor) 并刷新页面。串口格式不变。
 
 ### 使用 IP 自带示例时
 
 - [AXI 仿真](../hardware/ip/i2c_wyf/example_designs/bfm_design/design.tcl) 在独立仿真文件集中运行自带的 100 MHz 激励。无需额外的厂商 BFM 或生成的地址头文件。
-- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，保存并试写 TX0，检查读回后恢复原值。请勿与其他访问同一 IP 的程序并行运行。
+- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，保存并试写 TX0，检查读回后恢复原值。v2.0.4 还会读回原值，恢复失败时不报告通过。请勿与其他访问同一 IP 的程序并行运行。
 - 以上两项均为独立的寄存器示例。按[测距上板流程](../README.md#接入开发板)搭建的 PS 工程无需执行这些脚本。
 
 ## 从重构前的目录迁移
@@ -70,7 +81,7 @@
 | `i2c_master.v`、`top.v` | [独立主机](../hardware/ip/i2c_wyf/rtl/top.v) | 修复写数据 ACK 后无法进入 STOP 的分支。SCL、SDA 都改为开漏，增加状态输出 |
 | `i2c_wyf_v1.0.v`、`i2c_wyf_v1_0_S00_AXI.v` | [AXI 包装层](../hardware/ip/i2c_wyf/rtl/axi) | 写地址和数据分别握手，响应受阻时保留数据。新增只读 STATUS |
 | `operation.h` | [i2c_wyf.h](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) | 由固定延时改为有界轮询。读数据用指针返回，错误由函数返回值报告 |
-| `main.c` | [单次测距](../software/apps/ranging) | 测量就绪且状态有效后再读取距离，高字节左移 8 位后与低字节合并 |
+| `main.c` | [单次测距](../software/apps/ranging) | 测量就绪后一次读回状态和距离，高字节左移 8 位后与低字节合并。只发布状态有效的样本 |
 | `*_tb.v` | [总线与 AXI 自检](../tests) | 从机在第 9 拍应答，替代永久下拉和手工延时，覆盖异常与恢复 |
 
 升级时重新生成 IP、比特流和 BSP。v2.0 保留单字节寄存器偏移。最初的硬件没有 `0x14` 完成状态，后来的 1.0 版本有状态但没有 v2.0 的长度、版本和中断寄存器。请从工程中移除旧驱动和 1.0 封装，再引入 [v2.0 驱动](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src) 和 [IP 清单](../hardware/ip/i2c_wyf/component.xml)。软件检查 `0x2C` 是否读回 `0x00020000`。SCL 必须支持双向回读，复用 ILA 时请在当前工程中重新选取探针。

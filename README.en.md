@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.3
+# FPGA I²C Master · VL53L0X ranging v2.0.4
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.3)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.4)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,9 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**What changed in v2.0.3**  The standalone RTL now rejects bursts that run past register `0xFF`. Grey-target calibration preserves fractional SPAD counts and checks the compensation rate before writing it. Sensor status stays live while the chart is paused.
+**What changed in v2.0.4**  Software crosstalk correction now preserves the full rate at non-default linearity gains. Calibration thresholds accept integer expressions. The BSP and JTAG tests verify that TX contents have been restored. An empty monitor channel no longer displays another sensor’s fault.
 
-**Upgrading from v2.0.2**  The IP remains at `2.0` with packaging revision `3`. Rebuild the bitstream from the new RTL to include the range check. In Vivado, refresh the IP catalog, regenerate IP outputs and export a new XSA. Update the Vitis platform, replace the sensor library and ST core, then clean and rebuild the application. Replace the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
+**Upgrading from v2.0.3**  The IP interface remains at `2.0` with packaging revision `4`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core), then clean and rebuild the library and application. For self-tests, refresh the IP catalog, rebuild the BSP and application with the new driver, and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). Export your data before replacing the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -51,7 +51,7 @@ The example write below sends `0x01` to register `0x00`. The target must acknowl
 
 ![Simulated command write](docs/timing/write.svg)
 
-The [ST platform layer](software/lib/vl53l0x/vl53l0x_platform.c) reads the result block at `0x14` in one transaction. Each data byte except the last gets a controller ACK. In the simulated frame below, D10 and D11 are `0x01` and `0x2C`, giving 300 mm in big-endian order. Always check ST's range status before accepting a measurement.
+The [ST platform layer](software/lib/vl53l0x/vl53l0x_platform.c) reads 12 bytes from `0x14` through `0x1F` in one transaction. Each data byte except the last gets a controller ACK. In the simulated frame below, D10 and D11 are `0x01` and `0x2C`, giving 300 mm in big-endian order. Always check ST's range status before accepting a measurement.
 
 ![12-byte range result with 14 ACKs and one final NACK](docs/timing/burst.svg)
 
@@ -123,7 +123,7 @@ Use a fresh sensor reset for each program restart. After changing hardware, expo
 python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 ```
 
-Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows 120 samples. Pausing freezes the chart, counters and readings. Acquisition and [live status messages](docs/figures/monitor-paused.png) continue. A fault or restart immediately clears the old distance fields. Resume the display to refresh them. **导出 CSV** saves up to 5,000 samples per channel in acquisition order. Export before starting a new session.
+Open [the local page](http://127.0.0.1:8000) in desktop Chrome or Edge with [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API). Choose **演示数据** for simulated samples. To use the board, stop the demo, close any terminal holding the port and select **连接串口**. The graph shows the last 120 samples. An [empty channel](docs/figures/monitor-empty.png) waits for its own data. Expand the log to see messages from both sensors. Pausing freezes the chart, counters and readings. Acquisition and [live status messages](docs/figures/monitor-paused.png) continue. A fault or restart immediately clears the old distance fields. Resume the display to refresh them. Switching channels also resumes the display. **导出 CSV** saves up to 5,000 samples per channel in acquisition order. Export before starting a new session.
 
 Sample-only exports keep the five original columns. When device events are present, CSV adds `event,stage,rc,st,recovered`. The `ready` and `failed` rows keep their position in the stream without consuming a sample number. Even a failed startup with no samples can be exported. A `resume` marker on the first sample after a fault or restart indicates a break in the chart. A duplicate base address or invalid filter configuration only reports a stage, leaving `rc` and `st` blank. An invalid line with status zero is excluded from the samples and CSV.
 
@@ -137,9 +137,11 @@ The application checks the IP version and model ID, runs DataInit and StaticInit
 
 Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). A misspelled `WYF_MODE` now fails at compile time.
 
-For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Offsets are rounded to the nearest 250 µm register step, with ties away from zero. Optical accuracy must be measured separately. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. The project requires at least 40 of 50 shots to be valid and within ±20 mm of the valid median. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
+For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Offsets are rounded to the nearest 250 µm register step, with ties away from zero. Optical accuracy must be measured separately. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. By default, at least 40 of 50 shots must be valid and within ±20 mm of the valid median. Set thresholds when compiling `vl53l0x_api_calibration.c`. For example, `VL53L0X_CAL_TOLERANCE_MM=10+10` gives the same ±20 mm window as the default. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
 
 Grey-target calibration averages the effective SPAD counts in Q8.8 and rounds once. The new `xtalk_q16` rate must be in `8..524287` before it can be written to the Q3.13 register. Zero is reserved for disabling compensation in a saved profile. See the [ST API product brief](https://www.st.com/resource/en/data_brief/stsw-img005.pdf).
+
+The application uses the default linearity gain of 1000. At this gain the sensor applies any enabled crosstalk compensation. With a custom gain and compensation enabled, the [software calculation](docs/figures/compensation.svg) uses 64-bit intermediates. A nonpositive residual signal or a result outside the 16-bit range invalidates the sample. The filter skips it.
 
 ## Register reference
 
