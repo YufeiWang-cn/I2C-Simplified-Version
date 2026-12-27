@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="612" viewBox="0 0 1200 612" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="710" viewBox="0 0 1200 710" role="img" aria-labelledby="title desc">
   <title id="title">VL53L0X 激光脉冲周期切换的两种结果</title>
-  <desc id="desc">在 33 毫秒预算下，先检查新周期下的全部测量步骤。可表示的设置写入后做一次相位校准。无法留出最终测距时钟时，在写入之前返回参数错误。两例均使用寄存器模型。</desc>
+  <desc id="desc">在 33 毫秒预算下，先检查新周期下的全部测量步骤。可表示的设置写入后做一次相位校准。无法留出最终测距时钟时，在写入之前返回参数错误。另用寄存器模型检查关闭预测距但保留 DSS 的情况。共享时钟变化后，151 组预算中 145 组直接可用，6 组需重新设置预算。</desc>
   <style>
     text{font:20px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#173554}
     .head{font-size:33px;font-weight:700}.tag{font-weight:700;fill:#536d88;font-size:18px}
@@ -9,7 +9,7 @@
     .strong{font-weight:700}.white{fill:white;font-weight:700}
     .arrow{stroke:#6f8dab;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
   </style>
-  <rect width="1200" height="612" rx="24" fill="#f3f7fc"/>
+  <rect width="1200" height="710" rx="24" fill="#f3f7fc"/>
   <text x="44" y="58" class="head">切换激光脉冲周期前，先核算测量预算</text>
   <text x="1156" y="53" class="tag" text-anchor="end">VL53L0X　/　寄存器模型</text>
   <rect x="44" y="87" width="1112" height="74" rx="15" fill="#153d64"/>
@@ -50,4 +50,8 @@
   <text x="45" y="562" class="strong">两组独立输入</text>
   <text x="210" y="562" class="note">PCLK 表示激光脉冲周期的时钟单位。以上边界仅适用于图中测试配置。</text>
   <text x="45" y="592" class="note">若写入中途发生通信错误，部分寄存器可能已经改变。请复位传感器并重新初始化。</text>
+  <rect x="44" y="611" width="1112" height="78" rx="12" fill="#e1f4ef"/>
+  <text x="66" y="644" class="strong ok">共享时钟回读　·　关闭 PRE，保留 DSS</text>
+  <text x="1129" y="644" class="strong ok" text-anchor="end">145 组直接可用　/　6 组重设预算后恢复</text>
+  <text x="66" y="673" class="note">直接写入 0x50 后读回 12 PCLK（原为 14）。预算 20,000–35,000 µs，步长 100 µs。前 6 组在启动测量前拦截。</text>
 </svg>

@@ -709,28 +709,41 @@ void VL53L0X_commit_timing_budget(VL53L0X_DEV Dev, uint32_t budget_us,
 		budget_us);
 }
 
+/* TCC, DSS and MSRC share the PRE clock, even without a PRE shot. */
+static int shared_clock_on(const VL53L0X_SchedulerSequenceSteps_t *steps)
+{
+	return steps->TccOn || steps->MsrcOn || steps->DssOn;
+}
+
+static VL53L0X_Error read_shared_timeout(VL53L0X_DEV Dev, uint8_t *period,
+		uint32_t *us)
+{
+	uint8_t encoded;
+	VL53L0X_Error status = VL53L0X_GetVcselPulsePeriod(Dev,
+		VL53L0X_VCSEL_PERIOD_PRE_RANGE, period);
+
+	if (status == VL53L0X_ERROR_NONE)
+		status = VL53L0X_RdByte(Dev, VL53L0X_REG_MSRC_CONFIG_TIMEOUT_MACROP,
+			&encoded);
+	if (status == VL53L0X_ERROR_NONE)
+		*us = VL53L0X_calc_timeout_us(Dev, (uint16_t)encoded + 1U, *period);
+	return status;
+}
+
 VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 		VL53L0X_SequenceStepId SequenceStepId, uint32_t *pTimeOutMicroSecs)
 {
 	VL53L0X_Error status;
 	struct VL53L0X_range_timing t;
 	uint16_t total;
-	uint8_t period, encoded;
+	uint8_t period;
 	VL53L0X_SchedulerSequenceSteps_t steps;
 
 	switch (SequenceStepId) {
 	case VL53L0X_SEQUENCESTEP_TCC:
 	case VL53L0X_SEQUENCESTEP_DSS:
 	case VL53L0X_SEQUENCESTEP_MSRC:
-		status = VL53L0X_GetVcselPulsePeriod(Dev,
-			VL53L0X_VCSEL_PERIOD_PRE_RANGE, &period);
-		if (status == VL53L0X_ERROR_NONE)
-			status = VL53L0X_RdByte(Dev,
-				VL53L0X_REG_MSRC_CONFIG_TIMEOUT_MACROP, &encoded);
-		if (status == VL53L0X_ERROR_NONE)
-			*pTimeOutMicroSecs = VL53L0X_calc_timeout_us(Dev,
-				(uint16_t)encoded + 1U, period);
-		break;
+		return read_shared_timeout(Dev, &period, pTimeOutMicroSecs);
 	case VL53L0X_SEQUENCESTEP_PRE_RANGE:
 		status = read_range_timing(Dev, 1, 0, &t);
 		if (status == VL53L0X_ERROR_NONE)
@@ -861,7 +874,8 @@ static VL53L0X_Error finish_change(VL53L0X_DEV Dev, struct timing_change *c,
 	 * is disabled, but the final register must not include pre clocks. */
 	if (!c->steps.PreRangeOn) {
 		c->range.pre_clocks = 0;
-		c->range.pre_period = 0;
+		if (!shared_clock_on(&c->steps))
+			c->range.pre_period = 0;
 	}
 	if (final_us) {
 		if (!c->steps.FinalRangeOn || final_us > UINT32_MAX - used)
@@ -1077,6 +1091,7 @@ static VL53L0X_Error read_budget_overhead(VL53L0X_DEV Dev,
 	VL53L0X_SchedulerSequenceSteps_t current;
 	VL53L0X_Error status;
 	uint32_t shared_us = 0;
+	uint8_t shared_period = 0;
 
 	if (!steps) {
 		status = VL53L0X_GetSequenceStepEnables(Dev, &current);
@@ -1084,15 +1099,16 @@ static VL53L0X_Error read_budget_overhead(VL53L0X_DEV Dev,
 			return status;
 		steps = &current;
 	}
-	if (steps->TccOn || steps->MsrcOn || steps->DssOn) {
-		status = get_sequence_step_timeout(Dev,
-			VL53L0X_SEQUENCESTEP_MSRC, &shared_us);
+	if (shared_clock_on(steps)) {
+		status = read_shared_timeout(Dev, &shared_period, &shared_us);
 		if (status != VL53L0X_ERROR_NONE)
 			return status;
 	}
 	status = read_range_timing(Dev, steps->PreRangeOn, steps->FinalRangeOn, t);
 	if (status != VL53L0X_ERROR_NONE)
 		return status;
+	if (!steps->PreRangeOn)
+		t->pre_period = shared_period;
 	*used = step_overhead(Dev, steps, t, shared_us);
 	return VL53L0X_ERROR_NONE;
 }
@@ -1620,8 +1636,9 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		preRangeTimeoutMicroSecs = VL53L0X_GETDEVICESPECIFICPARAMETER(
 			Dev, PreRangeTimeoutMicroSecs);
 
-		preRangeVcselPCLKS = VL53L0X_GETDEVICESPECIFICPARAMETER(
-			Dev, PreRangeVcselPulsePeriod);
+		/* A cached shared clock alone contributes no PRE integration. */
+		preRangeVcselPCLKS = (PALDevDataGet(Dev, SequenceConfig) & 0x40) ?
+			VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, PreRangeVcselPulsePeriod) : 0;
 
 		preRangeMacroPCLKS = VL53L0X_calc_timeout_mclks(
 			Dev, preRangeTimeoutMicroSecs, preRangeVcselPCLKS);

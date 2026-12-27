@@ -42,11 +42,11 @@
 
 运行 `python3 tests/run.py --vcd` 后，打开 `build/i2c.vcd`，将 `state`、`status`、`data_rd` 设为十六进制，查看约 596–726 µs。图中是默认参数下的仿真记录。[板上 ILA 探针和采样深度](../README.md#上板排查)另有说明。
 
-![串口预期输出，距离仅为示例](figures/serial.svg)
+![串口预期输出，从启动标记到首条有效测量](figures/serial.svg)
 
-![校准启动时，监视器保留完整样本并丢弃复位截断的数字](figures/uart-reset.svg)
+![双路切回单路，串口残行之后仍能识别首条就绪或故障消息](figures/uart-reset.svg)
 
-[固件](../software/apps/ranging/main.c)在初始化前发送 `!WYF_CAL`。图中两列使用同一条截断输入，结果由[串口协议回归](../tests/monitor/protocol.test.js)和[浏览器导出测试](../tests/monitor/browser.test.cjs)核对。
+[固件](../software/apps/ranging/main.c)在初始化前发送启动标记。普通测距使用 `!WYF_RANGE`，校准使用 `!WYF_CAL`。两种标记都隔开复位打断的半行。参见[协议回归](../tests/monitor/protocol.test.js)和[浏览器导出测试](../tests/monitor/browser.test.cjs)。
 
 ![PC 本地监视器的模拟双传感器数据](figures/monitor.png)
 

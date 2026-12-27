@@ -1,42 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title description">
-<title id="title">复位打断一行数据，CSV 里应该留下几条测量？</title>
-<desc id="description">先收到完整采样 0,300,300，下一条相同采样在 0,300,3 之后断开。v2.0.10 校准程序发出的换行使残行变成 3 mm 的错误样本。v2.0.11 先发送 !WYF_CAL，再换行，监视器只保留已完整接收的 300 mm 样本。</desc>
+<title id="title">串口保持连接时，从双路测距切回单路</title>
+<desc id="description">先收到完整的 0,300,300 和 1,550,550。下一条采样在 0,300,3 处中断。新版测距程序在任何初始化消息之前发送 !WYF_RANGE，监视器丢弃残行，隐藏两路旧值。若 0 路就绪并测得 600 mm，CSV 记录 ready 和 resume。若启动失败，即使没有表头也记录 failed。</desc>
 <style>
-text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#173655}
+text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#173655}
 .title{font-size:33px;font-weight:700}.small{font-size:18px;fill:#496480}
-.head{font-size:23px;font-weight:700}.mono,.value{font-family:Consolas,"DejaVu Sans Mono",monospace;font-weight:700}
-.mono{font-size:24px}.value{font-size:31px}.good{fill:#066f68}.bad{fill:#aa4118}.white{fill:#fff}
+.head{font-size:23px;font-weight:700}.mono{font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:23px;font-weight:700}
+.ok{fill:#066f68}.err{fill:#aa4118}.white{fill:#fff}.mint{fill:#6ce7d3}.pale{fill:#bed1e6}
 </style>
 <rect width="1200" height="620" rx="22" fill="#f3f7fc"/>
-<text x="44" y="58" class="title">复位打断一行数据，CSV 里应该留下几条测量？</text>
-<text x="1156" y="56" text-anchor="end" class="small">UART　/　模拟串口回放</text>
-<rect x="44" y="93" width="1112" height="143" rx="16" fill="#173655"/>
-<text x="76" y="135" class="white">第一行已结束</text>
-<text x="76" y="191" class="mono white">0,300,300</text>
-<rect x="230" y="161" width="96" height="42" rx="7" fill="#376080"/>
-<text x="278" y="190" class="mono white" text-anchor="middle">CRLF</text>
-<path d="M365 181h60m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
-<text x="469" y="135" class="white">第二行只发了一部分</text>
-<text x="469" y="191" class="mono white">0,300,3</text>
-<path d="M594 154v55" stroke="#ffbb79" stroke-width="3" stroke-dasharray="6 4"/>
-<text x="606" y="191" class="mono" style="fill:#94acc5">00</text>
-<text x="675" y="190" style="fill:#ffcc98">复位，末尾两位未发出</text>
-<path d="M931 181h46m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
-<text x="1124" y="189" text-anchor="end" class="white">启动校准</text>
-<rect x="44" y="260" width="544" height="267" rx="16" fill="#fff" stroke="#e7d4ca" stroke-width="2"/>
-<rect x="612" y="260" width="544" height="267" rx="16" fill="#fff" stroke="#bddedc" stroke-width="2"/>
-<text x="74" y="305" class="head">v2.0.10　直接换行</text>
-<text x="642" y="305" class="head">v2.0.11　先标记，再换行</text>
-<rect x="74" y="327" width="484" height="55" rx="8" fill="#fff1e8"/>
-<rect x="642" y="327" width="484" height="55" rx="8" fill="#e1f4ef"/>
-<text x="97" y="363" class="mono">0,300,3<tspan class="bad">\r\n</tspan></text>
-<text x="665" y="363" class="mono">0,300,3<tspan class="good">!WYF_CAL\r\n</tspan></text>
-<text x="74" y="425">残行恰好有三列，误记为有效距离。</text>
-<text x="642" y="425">监视器丢弃标记所在行，等待标靶提示。</text>
-<text x="74" y="489" class="bad head">2 条测量</text>
-<text x="558" y="490" text-anchor="end" class="value bad">300 mm, 3 mm</text>
-<text x="642" y="489" class="good head">1 条测量</text>
-<text x="1126" y="490" text-anchor="end" class="value good">300 mm</text>
-<text x="44" y="578" class="small">数据列依次为传感器编号、原始距离和滤波距离。图中比较滤波值，计数不含设备事件。</text>
-<text x="1156" y="578" text-anchor="end" class="small">\r\n 表示 CRLF</text>
+<text x="44" y="58" class="title">串口保持连接，从双路测距切回单路</text>
+<text x="1156" y="55" text-anchor="end" class="small">UART　/　模拟串口回放</text>
+<rect x="44" y="88" width="1112" height="160" rx="16" fill="#173655"/>
+<text x="76" y="131" class="pale">上一轮的完整读数</text>
+<text x="76" y="178" class="mono white">0,300,300</text>
+<text x="76" y="215" class="mono white">1,550,550</text>
+<path d="M296 172h49m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
+<text x="388" y="131" class="pale">采样中途复位</text>
+<text x="388" y="183" class="mono white">0,300,3</text>
+<path d="M497 148v50" stroke="#ffca76" stroke-width="3" stroke-dasharray="6 4"/>
+<text x="511" y="183" class="mono mint">!WYF_RANGE\r\n</text>
+<text x="511" y="219" class="small mint">新程序发出的第一行</text>
+<path d="M750 172h49m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
+<text x="842" y="131" class="pale">监视器保留完整历史</text>
+<text x="842" y="178" class="white">丢弃残行，隐藏旧距离</text>
+<text x="842" y="215" class="white">等待本次初始化结果</text>
+<rect x="44" y="274" width="544" height="242" rx="16" fill="#fff" stroke="#bddedc" stroke-width="2"/>
+<rect x="612" y="274" width="544" height="242" rx="16" fill="#fff" stroke="#e7d4ca" stroke-width="2"/>
+<text x="74" y="320" class="head ok">启动成功　/　只有 0 路参与</text>
+<text x="642" y="320" class="head err">启动失败　/　未输出采样表头</text>
+<rect x="74" y="342" width="484" height="53" rx="8" fill="#e1f4ef"/>
+<rect x="642" y="342" width="484" height="53" rx="8" fill="#fff1e8"/>
+<text x="95" y="377" class="mono ok">sensor=0 ready …</text>
+<text x="663" y="377" class="mono err">sensor=0 failed at model ID …</text>
+<text x="74" y="439">0 路收到 600 mm，1 路不再显示 550 mm。</text>
+<text x="642" y="439">页面显示故障，两路都没有新距离。</text>
+<text x="74" y="485" class="ok head">CSV　ready → 首条样本标为 resume</text>
+<text x="642" y="485" class="err head">CSV　failed → 保留阶段与错误码</text>
+<text x="44" y="564" class="small">测距使用 !WYF_RANGE，白靶和灰靶校准使用 !WYF_CAL。两种标记均以 CRLF 结束。</text>
+<text x="44" y="595" class="small">启动标记不会写入 CSV。数值为回放示例，图中省略了部分串口字段。</text>
 </svg>

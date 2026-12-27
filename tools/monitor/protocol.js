@@ -41,6 +41,8 @@ function stopsProgram(frame) {
 }
 
 const calibrationStart = "!WYF_CAL";
+const rangeStart = "!WYF_RANGE";
+const markerLength = Math.max(calibrationStart.length, rangeStart.length);
 
 // Older firmware did not start a calibration run with a marker. A reset could
 // join a complete prompt to the beginning of a sample or a saved profile.
@@ -113,7 +115,8 @@ function lineStream(accept) {
                 // A reset may have interrupted any line, even one whose
                 // current digits look complete. Forward only the boot marker.
                 const line = buffer.trim();
-                if (line.endsWith(calibrationStart)) accept(calibrationStart);
+                if (line.endsWith(rangeStart)) accept(rangeStart);
+                else if (line.endsWith(calibrationStart)) accept(calibrationStart);
                 else if (!discard && line) accept(line);
                 buffer = "";
                 discard = false;
@@ -121,7 +124,7 @@ function lineStream(accept) {
                 if (buffer.length >= 512) {
                     // Bound memory but keep possible marker prefixes.
                     discard = true;
-                    buffer = buffer.slice(-calibrationStart.length);
+                    buffer = buffer.slice(-markerLength);
                 }
                 buffer += ch;
             }

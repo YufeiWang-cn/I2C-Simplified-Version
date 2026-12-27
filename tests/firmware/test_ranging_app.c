@@ -79,7 +79,7 @@ int main(void)
     sensor.apply_offset = 1;
     sensor.distance_mm = 559; /* 560 mm with the restored offset. */
 #endif
-#if defined(TEST_CALIBRATION_STARTUP_FAILURE)
+#if defined(TEST_PROBE_FAILURE)
     sensor.io_error = I2C_WYF_NACK;
     assert(ranging_main() == 1);
     assert(sensor.reads && !sensor.writes && !sensor.starts);

@@ -93,7 +93,8 @@ function setSensorState(id, sensor) {
     }
 }
 
-function beginCalibration() {
+function beginProgram() {
+    calibration = null;
     startupFailure = null;
     startupChannels.clear();
     recording.beginRun();
@@ -101,7 +102,7 @@ function beginCalibration() {
 }
 
 function showCalibration(status, line) {
-    beginCalibration();
+    beginProgram();
     calibration = status;
     const warning = status.mismatch || status.invalid;
     $("calibration").toggleAttribute("data-warning", !!warning);
@@ -131,6 +132,12 @@ function showCalibration(status, line) {
 }
 
 function accept(line) {
+    // Drop stale readings and diagnostics immediately. Initialization can
+    // fail before the header, or only one previously active bus may return.
+    if (line === rangeStart) {
+        beginProgram();
+        return log(line);
+    }
     const status = calibrationStatus(line, calibration);
     if (status) {
         showCalibration(status, line);
@@ -154,7 +161,7 @@ function accept(line) {
     // A restart may splice the target prompt onto a partial measurement.
     // These failures alone prove that the dual-channel run has ended.
     if (sample.stage === "offset target" || sample.stage === "xtalk target")
-        beginCalibration();
+        beginProgram();
     calibration = null;
     $("save").disabled = false;
     if (stopsProgram(sample)) {

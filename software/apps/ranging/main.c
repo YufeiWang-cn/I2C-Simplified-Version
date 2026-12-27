@@ -52,6 +52,8 @@ static VL53L0X_Context sensors[SENSOR_COUNT];
 int main(void)
 {
     int active = 0;
+    /* Terminate any interrupted UART line before even the first failure. */
+    xil_printf("!WYF_RANGE\r\n");
 #ifdef WYF_SECOND_BASEADDR
     if (buses[0].base == buses[1].base) {
         xil_printf("sensor=1 failed at configuration (duplicate AXI base)\r\n");

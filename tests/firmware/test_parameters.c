@@ -342,6 +342,52 @@ static void test_restore_budget(void)
     assert(VL53L0X_Sample(&ctx, &reading) == 0);
 }
 
+/* DSS uses the PRE clock even with pre-ranging disabled. A register edit
+ * changes the shared overhead without changing the final timeout word. */
+static void test_shared_clock(void)
+{
+    VL53L0X_DeviceParameters_t params;
+    VL53L0X_Reading reading;
+    const VL53L0X_VcselPeriod pre = VL53L0X_VCSEL_PERIOD_PRE_RANGE;
+    uint8_t period;
+
+    for (unsigned us = 20000; us <= 35000; us += 100) {
+        boot();
+        assert(VL53L0X_SetSequenceStepEnable(DEV, PRE_STEP, 0) == 0);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, us) == 0);
+        assert(PAGE[1] == 0xa8 && PAGE[0x50] == 6);
+        assert(VL53L0X_WrByte(DEV, 0x50, 5) == 0);
+        assert(VL53L0X_GetVcselPulsePeriod(DEV, pre, &period) == 0 && period == 12);
+        if (us <= 20500) {
+            reject_live_timing(us);
+            assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, us) == 0);
+        }
+        assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 300);
+        assert(!TIMING.PreRangeTimeoutMicroSecs && TIMING.PreRangeVcselPulsePeriod == 12);
+        assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+        if (us <= 20500)
+            assert(params.MeasurementTimingBudgetMicroSeconds == us);
+        uint8_t hi = PAGE[0x71], lo = PAGE[0x72];
+        assert(VL53L0X_SetDeviceParameters(DEV, &params) == 0);
+        assert(PAGE[0x71] == hi && PAGE[0x72] == lo);
+    }
+
+    /* The setter reprograms both timeouts. Reading the same clock back
+     * must leave a live timing usable without any extra bus transactions. */
+    boot();
+    assert(VL53L0X_SetSequenceStepEnable(DEV, PRE_STEP, 0) == 0);
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, 20000) == 0);
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, pre, 12) == 0);
+    assert(!TIMING.PreRangeTimeoutMicroSecs && TIMING.PreRangeVcselPulsePeriod == 12);
+    unsigned io = sensor.reads + sensor.writes;
+    assert(VL53L0X_GetVcselPulsePeriod(DEV, pre, &period) == 0 && period == 12);
+    assert(sensor.reads + sensor.writes == io + 1 && TIMING.FinalRangeTimeoutMicroSecs);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+    assert(params.MeasurementTimingBudgetMicroSeconds == 20000);
+    puts("PASS: 151 DSS clock changes with PRE off, 6 blocked then restored");
+}
+
 static void timing_setup(unsigned period, int pre)
 {
     boot();
@@ -442,6 +488,7 @@ int main(void)
     test_limit_controls();
     test_vcsel_periods();
     test_restore_budget();
+    test_shared_clock();
     test_short_integration();
     test_timeout_words();
     puts("PASS: 524288 final timeout cases, 18600 restorable and 505688 blocked then repaired");

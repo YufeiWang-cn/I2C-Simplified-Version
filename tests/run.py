@@ -68,12 +68,13 @@ def ranging_tests(cc, objects):
         return subprocess.check_output([exe], timeout=15).replace(b"\r\r\n", b"\r\n")
 
     header = BUILD / "saved_profile.h"
-    marker = b"!WYF_CAL\r\n"
+    calibration_start = b"!WYF_CAL\r\n"
+    range_start = b"!WYF_RANGE\r\n"
 
     def save_profile(output, prompt, expected):
         # A board reset can interrupt a UART line. Check the leading marker
         # as well as the complete prompt and the profile used for the next boot.
-        if output != marker + prompt + b"\r\n" + expected + b"\r\n":
+        if output != calibration_start + prompt + b"\r\n" + expected + b"\r\n":
             raise RuntimeError(f"Unexpected calibration: {output!r}")
         header.write_bytes(output.splitlines()[-1] + b"\n")
 
@@ -84,29 +85,30 @@ def ranging_tests(cc, objects):
                          "-DWYF_XTALK_MM=600"),
                  b"Grey target at 600 mm. Keep still.",
                  b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
-    failed = run_app("app_calibration_failure", "-DWYF_MODE=WYF_OFFSET",
-                     "-DTEST_CALIBRATION_STARTUP_FAILURE")
-    if failed != marker + b"sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n":
-        raise RuntimeError(f"Unexpected calibration startup failure: {failed!r}")
-    print("PASS: UART calibration marker before both targets and early initialization failure")
+    failure = b"sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n"
+    for mode, marker in (("WYF_OFFSET", calibration_start), ("WYF_RANGE", range_start)):
+        failed = run_app("app_failure_" + mode, "-DWYF_MODE=" + mode, "-DTEST_PROBE_FAILURE")
+        if failed != marker + failure:
+            raise RuntimeError(f"Unexpected {mode} startup failure: {failed!r}")
+    print("PASS: UART markers before calibration, ranging and early initialization failures")
     dual = ["-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U"]
     # Match the two terminal messages handled by the serial monitor.
     duplicate = run_app("app_duplicate", "-DTEST_DUPLICATE_BASE",
                         "-DWYF_SECOND_BASEADDR=XPAR_I2C_WYF_0_S00_AXI_BASEADDR")
-    if duplicate != b"sensor=1 failed at configuration (duplicate AXI base)\r\n":
+    if duplicate != range_start + b"sensor=1 failed at configuration (duplicate AXI base)\r\n":
         raise RuntimeError(f"Unexpected duplicate address report: {duplicate!r}")
     invalid_filter = run_app("app_filter", *dual, "-DTEST_INVALID_FILTER", "-DWYF_FILTER_WINDOW=4")
-    if invalid_filter != b"sensor=0 failed at filter configuration\r\n":
+    if invalid_filter != range_start + b"sensor=0 failed at filter configuration\r\n":
         raise RuntimeError(f"Unexpected median filter report: {invalid_filter!r}")
     mixed = run_app("app_mixed", *dual, "-DTEST_MIXED_STARTUP", "-DWYF_FILTER_WINDOW=4")
-    if mixed != (b"sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n"
-                 b"sensor=1 failed at filter configuration\r\n"):
+    if mixed != range_start + failure + b"sensor=1 failed at filter configuration\r\n":
         raise RuntimeError(f"Unexpected mixed startup diagnostics: {mixed!r}")
     print("PASS: duplicate AXI base, invalid median window and concurrent startup faults")
     disabled = run_app("app_disabled", *dual, "-DTEST_DISABLED_CHANNEL",
                        app_options=("-DVL53L0X_Sample=sample_with_disabled_channel",))
-    if (disabled.count(b"sensor=0 failed at ranging disabled (rc=-14, ST=-30)") != 1
-            or disabled.splitlines().count(b"1,300,300") != 13):
+    if (not disabled.startswith(range_start) or
+            disabled.count(b"sensor=0 failed at ranging disabled (rc=-14, ST=-30)") != 1 or
+            disabled.splitlines().count(b"1,300,300") != 13):
         raise RuntimeError(f"Unexpected disabled channel diagnostics: {disabled!r}")
     print("PASS: disabled ranging retires only the affected channel")
     trace = run_app("app_range", *dual)
@@ -115,7 +117,7 @@ def ranging_tests(cc, objects):
     if run_app("app_gap", *dual, "-DWYF_SAMPLE_GAP_MS=50+50") != trace:
         raise RuntimeError("Equivalent sampling gaps changed the UART trace")
     lines = trace.decode("ascii").splitlines()
-    expected = ["sensor=0 ready ID=0xEE recovered=1", "sensor=1 ready ID=0xEE recovered=0",
+    expected = ["!WYF_RANGE", "sensor=0 ready ID=0xEE recovered=1", "sensor=1 ready ID=0xEE recovered=0",
                 "sensor,raw_mm,filtered_mm"]
     lane_one = "1,300,300"
     expected += ["0,100,100", lane_one] * 5

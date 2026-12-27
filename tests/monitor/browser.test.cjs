@@ -442,6 +442,61 @@ async function testRestartChannels(page) {
     await page.waitForSelector("[data-type=offline]");
 }
 
+async function testRangeBoundary(page) {
+    const marker = "!WYF_RANGE\r\n";
+    const ready = "sensor=0 ready ID=0xEE recovered=0\r\n";
+    const header = "sensor,raw_mm,filtered_mm\r\n";
+    const failure = "sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n";
+    const profile = "#define WYF_PROFILE { 7, 0, 500, 1093 }";
+    const dual = marker + ready + ready.replace("sensor=0", "sensor=1") + header;
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, profile + "\r\n", "#calibration-title", "校准完成");
+    await receive(page, dual + "0,300,300\r\n1,550,550\r\n", "#raw", "300");
+    await page.selectOption("#channel", "1");
+    assert.equal(await page.textContent("#raw"), "550");
+
+    // A cut sample plus a split marker must retire both old readings before
+    // any initialization output, even while the selected display is paused.
+    await page.click("#freeze");
+    await page.evaluate(chunk => window.emitChunk(chunk), "0,300,3" + marker.slice(0, 5));
+    await receive(page, marker.slice(5), "#note", "等待传感器 1 的数据。");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.equal(await page.textContent("#count"), "1");
+    await page.selectOption("#channel", "0");
+    assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, ready + header + "0,600,600\r\n", "#raw", "600");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MM", "MM"]);
+    await page.selectOption("#channel", "1");
+    assert.equal(await page.textContent("#raw"), "—");
+
+    // A single-bus startup can fail without a header. Keep the error and
+    // history in CSV, but neither a phantom 3 mm sample nor the marker.
+    await receive(page, dual + "0,300,300\r\n1,550,550\r\n", "#raw", "550");
+    await page.evaluate(text => window.emitChunk(text), "0,300,3" + marker + failure);
+    await page.waitForSelector("#alert");
+    assert.equal(await page.textContent("#alert-detail"), failure.trim());
+    assert.equal(await page.textContent("#raw"), "—");
+    await page.selectOption("#channel", "0");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.match(await page.textContent("#note"), /model ID/);
+    await page.selectOption("#channel", "1");
+    assert(await page.isVisible("#alert"));
+    await receive(page, marker, "#note", "等待传感器 1 的数据。");
+    await page.waitForSelector("#alert", {state:"hidden"});
+    assert(await page.isHidden("#alert"));
+    assert.equal(await page.textContent("#profile-line"), profile);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",0,,,,ready,,,,0", ",1,,,,ready,,,,0",
+        "1,0,300,300,0,,,,,", "2,1,550,550,0,,,,,", ",0,,,,ready,,,,0",
+        "3,0,600,600,0,resume,,,,", ",0,,,,ready,,,,0", ",1,,,,ready,,,,0",
+        "4,0,300,300,0,resume,,,,", "5,1,550,550,0,resume,,,,", ",0,,,,failed,model ID,-3,-20,"
+    ]);
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testCalibrationSwitch(page) {
     await page.click("#connect");
     await page.waitForSelector("[data-type=live]");
@@ -733,11 +788,12 @@ async function main() {
         await testEmptyChannel(page);
         await testStartupFaults(page);
         await testRestartChannels(page);
+        await testRangeBoundary(page);
         await testCalibrationSwitch(page);
         await testCalibrationMismatch(page);
         await testCalibrationRestart(page);
         await testCalibrationBoundary(page);
-        console.log("PASS browser: interrupted sample, intact sample, calibration marker, early fault and legacy prefixes");
+        console.log("PASS browser: interrupted sample, intact sample, ranging and calibration markers, early fault and legacy prefixes");
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
         console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, target mismatch, invalid rates, interrupted prompts, reconnect");
