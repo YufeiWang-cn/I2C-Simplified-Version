@@ -124,10 +124,23 @@ module axi_tb;
             send_ar(TX0 + 4*i);
             check_r(saved[i], 3-i);
         end
-        // JTAG tests TX0 alone. Check the TX alias and untouched words.
-        write_reg(TX0, 32'habcd1234);
-        read_reg(TX, 32'habcd1234);
-        write_reg(TX0, saved[0]);
+        // JTAG tests both polarities of TX0. Stall the write and read
+        // responses, then verify the TX alias and all untouched words.
+        for (integer pass = 0; pass < 3; pass++) begin
+            case (pass)
+                0: pattern = 32'habcd1234;
+                1: pattern = 32'h5432edcb;
+                default: pattern = saved[0];
+            endcase
+            fork
+                send_aw(TX0);
+                send_w(pattern, 4'hf);
+            join
+            check_b(pass + 1);
+            send_ar(TX0);
+            check_r(pattern, 3 - pass);
+            read_reg(TX, pattern);
+        end
         for (integer i = 0; i < 4; i++)
             read_reg(TX0 + 4*i, saved[i]);
         // The BSP tests all four words while IRQ is pending. The next

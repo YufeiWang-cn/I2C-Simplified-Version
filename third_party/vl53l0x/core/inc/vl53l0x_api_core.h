@@ -68,6 +68,23 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 			VL53L0X_SequenceStepId SequenceStepId,
 			uint32_t TimeOutMicroSecs);
 
+#define VL53L0X_MIN_TIMING_BUDGET_US 20000U
+
+/* Internal timing plan. Read and validate once, then apply only after
+ * all other parameter checks have succeeded. */
+struct VL53L0X_range_timing {
+	uint16_t pre_clocks;
+	uint8_t pre_period;
+	uint8_t final_period; /* zero when the final step is disabled */
+	uint16_t encoded;
+};
+
+VL53L0X_Error VL53L0X_prepare_timing_budget(VL53L0X_DEV Dev,
+		uint32_t budget_us, const VL53L0X_SchedulerSequenceSteps_t *steps,
+		struct VL53L0X_range_timing *t);
+VL53L0X_Error VL53L0X_apply_timing_budget(VL53L0X_DEV Dev,
+		uint32_t budget_us, const struct VL53L0X_range_timing *t);
+
 VL53L0X_Error VL53L0X_set_measurement_timing_budget_micro_seconds(VL53L0X_DEV Dev,
 	uint32_t MeasurementTimingBudgetMicroSeconds);
 

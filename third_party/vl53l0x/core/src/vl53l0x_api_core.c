@@ -596,142 +596,134 @@ uint32_t VL53L0X_calc_timeout_us(VL53L0X_DEV Dev,
 }
 
 
-/* The final timeout register includes the pre-range clock count. Use the
- * same conversion when writing and when matching a cached timing budget. */
-static VL53L0X_Error encode_final_timeout(VL53L0X_DEV Dev, uint32_t us,
-		uint8_t period, uint16_t pre_clocks, uint16_t *encoded)
+/* The final register contains pre-range and final-range counts in their
+ * respective VCSEL periods. Keep the two units separate until encoding. */
+static VL53L0X_Error read_range_timing(VL53L0X_DEV Dev, uint8_t pre_on,
+		uint8_t final_on, struct VL53L0X_range_timing *t)
 {
-	uint32_t clocks = VL53L0X_calc_timeout_mclks(Dev, us, period);
+	VL53L0X_Error status = VL53L0X_ERROR_NONE;
 
-	if (!clocks || clocks > (uint32_t)UINT16_MAX - pre_clocks)
+	t->pre_clocks = t->pre_period = t->final_period = 0;
+	if (pre_on) {
+		status = VL53L0X_GetVcselPulsePeriod(Dev,
+			VL53L0X_VCSEL_PERIOD_PRE_RANGE, &t->pre_period);
+		if (status == VL53L0X_ERROR_NONE)
+			status = read_timeout_mclks(Dev,
+				VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
+				&t->pre_clocks);
+	}
+	if (status == VL53L0X_ERROR_NONE && final_on)
+		status = VL53L0X_GetVcselPulsePeriod(Dev,
+			VL53L0X_VCSEL_PERIOD_FINAL_RANGE, &t->final_period);
+	return status;
+}
+
+static VL53L0X_Error encode_final_timeout(VL53L0X_DEV Dev, uint32_t us,
+		const struct VL53L0X_range_timing *t, uint16_t *encoded)
+{
+	uint32_t clocks = VL53L0X_calc_timeout_mclks(Dev, us, t->final_period);
+
+	if (!clocks || clocks > (uint32_t)UINT16_MAX - t->pre_clocks)
 		return VL53L0X_ERROR_INVALID_PARAMS;
-	*encoded = VL53L0X_encode_timeout(clocks + pre_clocks);
+	*encoded = VL53L0X_encode_timeout(clocks + t->pre_clocks);
+	/* The mantissa can discard the entire final step. Check the same
+	 * strict inequality that will be required on the next read. */
+	if (VL53L0X_decode_timeout(*encoded) <= t->pre_clocks)
+		return VL53L0X_ERROR_INVALID_PARAMS;
 	return VL53L0X_ERROR_NONE;
 }
 
-static VL53L0X_Error read_step_timeout(VL53L0X_DEV Dev,
-				VL53L0X_SequenceStepId SequenceStepId,
-				uint32_t *pTimeOutMicroSecs,
-				uint32_t *requested_final_us)
+static VL53L0X_Error read_final_clocks(VL53L0X_DEV Dev,
+		const struct VL53L0X_range_timing *t, uint16_t *total)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t CurrentVCSELPulsePeriodPClk;
-	uint8_t EncodedTimeOutByte = 0;
-	uint32_t TimeoutMicroSeconds = 0;
-	uint16_t MsrcTimeOutMClks;
-	uint16_t PreRangeTimeOutMClks;
-	uint16_t FinalRangeTimeOutMClks;
-	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
+	VL53L0X_Error status = read_timeout_mclks(Dev,
+		VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI, total);
 
-	if ((SequenceStepId == VL53L0X_SEQUENCESTEP_TCC)	 ||
-		(SequenceStepId == VL53L0X_SEQUENCESTEP_DSS)	 ||
-		(SequenceStepId == VL53L0X_SEQUENCESTEP_MSRC)) {
-
-		Status = VL53L0X_GetVcselPulsePeriod(Dev,
-					VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-					&CurrentVCSELPulsePeriodPClk);
-		if (Status == VL53L0X_ERROR_NONE) {
-			Status = VL53L0X_RdByte(Dev,
-					VL53L0X_REG_MSRC_CONFIG_TIMEOUT_MACROP,
-					&EncodedTimeOutByte);
-		}
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-		MsrcTimeOutMClks = VL53L0X_decode_timeout(EncodedTimeOutByte);
-
-		TimeoutMicroSeconds = VL53L0X_calc_timeout_us(Dev,
-						MsrcTimeOutMClks,
-						CurrentVCSELPulsePeriodPClk);
-	} else if (SequenceStepId == VL53L0X_SEQUENCESTEP_PRE_RANGE) {
-		/* Retrieve PRE-RANGE VCSEL Period */
-		Status = VL53L0X_GetVcselPulsePeriod(Dev,
-						VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-						&CurrentVCSELPulsePeriodPClk);
-
-		/* Retrieve PRE-RANGE Timeout in Macro periods (MCLKS) */
-		if (Status == VL53L0X_ERROR_NONE) {
-
-			/* Retrieve PRE-RANGE VCSEL Period */
-			Status = VL53L0X_GetVcselPulsePeriod(Dev,
-					VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-					&CurrentVCSELPulsePeriodPClk);
-
-			if (Status == VL53L0X_ERROR_NONE)
-				Status = read_timeout_mclks(Dev,
-					VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
-					&PreRangeTimeOutMClks);
-			if (Status != VL53L0X_ERROR_NONE)
-				return Status;
-
-			TimeoutMicroSeconds = VL53L0X_calc_timeout_us(Dev,
-					PreRangeTimeOutMClks,
-					CurrentVCSELPulsePeriodPClk);
-		}
-	} else if (SequenceStepId == VL53L0X_SEQUENCESTEP_FINAL_RANGE) {
-
-		Status = VL53L0X_GetSequenceStepEnables(Dev, &SchedulerSequenceSteps);
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-		PreRangeTimeOutMClks = 0;
-
-		if (SchedulerSequenceSteps.PreRangeOn) {
-			/* Retrieve PRE-RANGE VCSEL Period */
-			Status = VL53L0X_GetVcselPulsePeriod(Dev,
-				VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-				&CurrentVCSELPulsePeriodPClk);
-
-			/* Retrieve PRE-RANGE Timeout in Macro periods
-			 * (MCLKS) */
-			if (Status == VL53L0X_ERROR_NONE)
-				Status = read_timeout_mclks(Dev,
-					VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
-					&PreRangeTimeOutMClks);
-		}
-
-		if (Status == VL53L0X_ERROR_NONE) {
-			/* Retrieve FINAL-RANGE VCSEL Period */
-			Status = VL53L0X_GetVcselPulsePeriod(Dev,
-					VL53L0X_VCSEL_PERIOD_FINAL_RANGE,
-					&CurrentVCSELPulsePeriodPClk);
-		}
-
-		/* Retrieve FINAL-RANGE Timeout in Macro periods (MCLKS) */
-		if (Status == VL53L0X_ERROR_NONE)
-			Status = read_timeout_mclks(Dev,
-				VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI,
-				&FinalRangeTimeOutMClks);
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-		if (FinalRangeTimeOutMClks <= PreRangeTimeOutMClks)
-			return VL53L0X_ERROR_INVALID_PARAMS;
-		if (requested_final_us && *requested_final_us) {
-			uint16_t encoded;
-
-			if (encode_final_timeout(Dev, *requested_final_us,
-					CurrentVCSELPulsePeriodPClk,
-					PreRangeTimeOutMClks, &encoded) != VL53L0X_ERROR_NONE ||
-					VL53L0X_decode_timeout(encoded) != FinalRangeTimeOutMClks)
-				*requested_final_us = 0;
-		}
-		FinalRangeTimeOutMClks -= PreRangeTimeOutMClks;
-		TimeoutMicroSeconds = VL53L0X_calc_timeout_us(Dev,
-						FinalRangeTimeOutMClks,
-						CurrentVCSELPulsePeriodPClk);
-	} else {
+	if (status == VL53L0X_ERROR_NONE && *total <= t->pre_clocks)
 		return VL53L0X_ERROR_INVALID_PARAMS;
-	}
-
-	if (Status == VL53L0X_ERROR_NONE)
-		*pTimeOutMicroSecs = TimeoutMicroSeconds;
-
-	return Status;
+	return status;
 }
 
+static uint32_t pre_timeout_us(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t)
+{
+	return t->pre_period ? VL53L0X_calc_timeout_us(Dev, t->pre_clocks,
+		t->pre_period) : 0;
+}
+
+static uint32_t final_timeout_us(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t,
+		uint16_t total)
+{
+	return VL53L0X_calc_timeout_us(Dev, total - t->pre_clocks, t->final_period);
+}
+
+/* Sigma uses the effective integration times. The requested budget is
+ * cached separately for snapshots and reconfiguration. */
+static void cache_range_timing(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t,
+		uint16_t total)
+{
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, PreRangeVcselPulsePeriod,
+		t->pre_period);
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, PreRangeTimeoutMicroSecs,
+		pre_timeout_us(Dev, t));
+	if (t->final_period) {
+		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod,
+			t->final_period);
+		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs,
+			final_timeout_us(Dev, t, total));
+	}
+}
+
+static VL53L0X_Error write_final_timeout(VL53L0X_DEV Dev,
+		const struct VL53L0X_range_timing *t, uint16_t encoded)
+{
+	VL53L0X_Error status = VL53L0X_WrWord(Dev,
+		VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI, encoded);
+
+	if (status == VL53L0X_ERROR_NONE)
+		cache_range_timing(Dev, t, (uint16_t)VL53L0X_decode_timeout(encoded));
+	return status;
+}
 
 VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 		VL53L0X_SequenceStepId SequenceStepId, uint32_t *pTimeOutMicroSecs)
 {
-	return read_step_timeout(Dev, SequenceStepId, pTimeOutMicroSecs, NULL);
+	VL53L0X_Error status;
+	struct VL53L0X_range_timing t;
+	uint16_t total;
+	uint8_t period, encoded;
+	VL53L0X_SchedulerSequenceSteps_t steps;
+
+	switch (SequenceStepId) {
+	case VL53L0X_SEQUENCESTEP_TCC:
+	case VL53L0X_SEQUENCESTEP_DSS:
+	case VL53L0X_SEQUENCESTEP_MSRC:
+		status = VL53L0X_GetVcselPulsePeriod(Dev,
+			VL53L0X_VCSEL_PERIOD_PRE_RANGE, &period);
+		if (status == VL53L0X_ERROR_NONE)
+			status = VL53L0X_RdByte(Dev,
+				VL53L0X_REG_MSRC_CONFIG_TIMEOUT_MACROP, &encoded);
+		if (status == VL53L0X_ERROR_NONE)
+			*pTimeOutMicroSecs = VL53L0X_calc_timeout_us(Dev,
+				(uint16_t)encoded + 1U, period);
+		break;
+	case VL53L0X_SEQUENCESTEP_PRE_RANGE:
+		status = read_range_timing(Dev, 1, 0, &t);
+		if (status == VL53L0X_ERROR_NONE)
+			*pTimeOutMicroSecs = pre_timeout_us(Dev, &t);
+		break;
+	case VL53L0X_SEQUENCESTEP_FINAL_RANGE:
+		status = VL53L0X_GetSequenceStepEnables(Dev, &steps);
+		if (status == VL53L0X_ERROR_NONE)
+			status = read_range_timing(Dev, steps.PreRangeOn, 1, &t);
+		if (status == VL53L0X_ERROR_NONE)
+			status = read_final_clocks(Dev, &t, &total);
+		if (status == VL53L0X_ERROR_NONE)
+			*pTimeOutMicroSecs = final_timeout_us(Dev, &t, total);
+		break;
+	default:
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	}
+	return status;
 }
 
 VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
@@ -742,7 +734,7 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 	uint8_t CurrentVCSELPulsePeriodPClk;
 	uint8_t MsrcEncodedTimeOut;
 	uint16_t PreRangeEncodedTimeOut;
-	uint16_t PreRangeTimeOutMClks;
+	struct VL53L0X_range_timing timing;
 	uint32_t MsrcRangeTimeOutMClks;
 	uint16_t FinalRangeEncodedTimeOut;
 	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
@@ -781,98 +773,44 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 	} else {
 
 		if (SequenceStepId == VL53L0X_SEQUENCESTEP_PRE_RANGE) {
+			uint32_t clocks;
 
-			if (Status == VL53L0X_ERROR_NONE) {
-				Status = VL53L0X_GetVcselPulsePeriod(Dev,
-						VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-						&CurrentVCSELPulsePeriodPClk);
-				uint32_t clocks;
-				if (Status != VL53L0X_ERROR_NONE)
-					return Status;
-				clocks = VL53L0X_calc_timeout_mclks(Dev,
-					TimeOutMicroSecs, CurrentVCSELPulsePeriodPClk);
-				if (!clocks || clocks > UINT16_MAX)
-					return VL53L0X_ERROR_INVALID_PARAMS;
-				PreRangeTimeOutMClks = (uint16_t)clocks;
-				PreRangeEncodedTimeOut = VL53L0X_encode_timeout(
-					PreRangeTimeOutMClks);
-
-				VL53L0X_SETDEVICESPECIFICPARAMETER(Dev,
-					LastEncodedTimeout,
-					PreRangeEncodedTimeOut);
-			}
-
-			if (Status == VL53L0X_ERROR_NONE) {
-				Status = VL53L0X_WrWord(Dev,
-				VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
-				PreRangeEncodedTimeOut);
-			}
-
-			if (Status == VL53L0X_ERROR_NONE) {
-				VL53L0X_SETDEVICESPECIFICPARAMETER(
-					Dev,
-					PreRangeTimeoutMicroSecs,
-					TimeOutMicroSecs);
-			}
-		} else if (SequenceStepId == VL53L0X_SEQUENCESTEP_FINAL_RANGE) {
-
-			/* For the final range timeout, the pre-range timeout
-			 * must be added. To do this both final and pre-range
-			 * timeouts must be expressed in macro periods MClks
-			 * because they have different vcsel periods.
-			 */
-
-			Status = VL53L0X_GetSequenceStepEnables(Dev,
-					&SchedulerSequenceSteps);
+			Status = VL53L0X_GetVcselPulsePeriod(Dev,
+				VL53L0X_VCSEL_PERIOD_PRE_RANGE,
+				&CurrentVCSELPulsePeriodPClk);
 			if (Status != VL53L0X_ERROR_NONE)
 				return Status;
-			PreRangeTimeOutMClks = 0;
-			if (SchedulerSequenceSteps.PreRangeOn) {
-
-				/* Retrieve PRE-RANGE VCSEL Period */
-				Status = VL53L0X_GetVcselPulsePeriod(Dev,
-					VL53L0X_VCSEL_PERIOD_PRE_RANGE,
-					&CurrentVCSELPulsePeriodPClk);
-
-				/* Retrieve PRE-RANGE Timeout in Macro periods
-				 * (MCLKS) */
-				if (Status == VL53L0X_ERROR_NONE)
-					Status = read_timeout_mclks(Dev,
-						VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
-						&PreRangeTimeOutMClks);
-			}
-
-			/* Calculate FINAL RANGE Timeout in Macro Periods
-			 * (MCLKS) and add PRE-RANGE value
-			 */
+			clocks = VL53L0X_calc_timeout_mclks(Dev,
+				TimeOutMicroSecs, CurrentVCSELPulsePeriodPClk);
+			if (!clocks || clocks > UINT16_MAX)
+				return VL53L0X_ERROR_INVALID_PARAMS;
+			PreRangeEncodedTimeOut = VL53L0X_encode_timeout(clocks);
+			Status = VL53L0X_WrWord(Dev,
+				VL53L0X_REG_PRE_RANGE_CONFIG_TIMEOUT_MACROP_HI,
+				PreRangeEncodedTimeOut);
 			if (Status == VL53L0X_ERROR_NONE) {
-
-				Status = VL53L0X_GetVcselPulsePeriod(Dev,
-						VL53L0X_VCSEL_PERIOD_FINAL_RANGE,
-						&CurrentVCSELPulsePeriodPClk);
+				VL53L0X_SETDEVICESPECIFICPARAMETER(Dev,
+					LastEncodedTimeout, PreRangeEncodedTimeOut);
+				timing.pre_period = CurrentVCSELPulsePeriodPClk;
+				timing.pre_clocks = (uint16_t)VL53L0X_decode_timeout(
+					PreRangeEncodedTimeOut);
+				timing.final_period = 0;
+				cache_range_timing(Dev, &timing, 0);
 			}
-			if (Status == VL53L0X_ERROR_NONE) {
-
-				Status = encode_final_timeout(Dev, TimeOutMicroSecs,
-					CurrentVCSELPulsePeriodPClk, PreRangeTimeOutMClks,
+		} else if (SequenceStepId == VL53L0X_SEQUENCESTEP_FINAL_RANGE) {
+			Status = VL53L0X_GetSequenceStepEnables(Dev, &SchedulerSequenceSteps);
+			if (Status == VL53L0X_ERROR_NONE)
+				Status = read_range_timing(Dev, SchedulerSequenceSteps.PreRangeOn,
+					1, &timing);
+			if (Status == VL53L0X_ERROR_NONE)
+				Status = encode_final_timeout(Dev, TimeOutMicroSecs, &timing,
 					&FinalRangeEncodedTimeOut);
-
-				if (Status == VL53L0X_ERROR_NONE) {
-					Status = VL53L0X_WrWord(Dev, 0x71,
-					FinalRangeEncodedTimeOut);
-				}
-
-				if (Status == VL53L0X_ERROR_NONE) {
-					VL53L0X_SETDEVICESPECIFICPARAMETER(
-						Dev,
-						FinalRangeTimeoutMicroSecs,
-						TimeOutMicroSecs);
-				}
-			}
+			if (Status == VL53L0X_ERROR_NONE)
+				Status = write_final_timeout(Dev, &timing, FinalRangeEncodedTimeOut);
 		} else
 			Status = VL53L0X_ERROR_INVALID_PARAMS;
-
 	}
+
 	return Status;
 }
 
@@ -1161,263 +1099,141 @@ VL53L0X_Error VL53L0X_get_vcsel_pulse_period(VL53L0X_DEV Dev,
 
 
 
-#define MIN_TIMING_BUDGET_US 20000U
+/* A proposed sequence may differ from the live register. Check its
+ * cost without writing it, then use the same timing plan when applying. */
+static VL53L0X_Error read_budget_overhead(VL53L0X_DEV Dev,
+		const VL53L0X_SchedulerSequenceSteps_t *steps,
+		struct VL53L0X_range_timing *t, uint32_t *used)
+{
+	VL53L0X_SchedulerSequenceSteps_t current;
+	VL53L0X_Error status;
+	uint32_t shared_us;
+
+	if (!steps) {
+		status = VL53L0X_GetSequenceStepEnables(Dev, &current);
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
+		steps = &current;
+	}
+	*used = 1910U + 960U; /* start and end */
+	if (steps->TccOn || steps->MsrcOn || steps->DssOn) {
+		status = get_sequence_step_timeout(Dev,
+			VL53L0X_SEQUENCESTEP_MSRC, &shared_us);
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
+		if (steps->TccOn)
+			*used += shared_us + 590U;
+		if (steps->DssOn)
+			*used += 2U * (shared_us + 690U);
+		else if (steps->MsrcOn)
+			*used += shared_us + 660U;
+	}
+	status = read_range_timing(Dev, steps->PreRangeOn, steps->FinalRangeOn, t);
+	if (status != VL53L0X_ERROR_NONE)
+		return status;
+	if (steps->PreRangeOn)
+		*used += pre_timeout_us(Dev, t) + 660U;
+	if (steps->FinalRangeOn)
+		*used += 550U;
+	return VL53L0X_ERROR_NONE;
+}
+
+VL53L0X_Error VL53L0X_prepare_timing_budget(VL53L0X_DEV Dev, uint32_t budget_us,
+		const VL53L0X_SchedulerSequenceSteps_t *steps,
+		struct VL53L0X_range_timing *t)
+{
+	VL53L0X_Error status;
+	uint32_t used;
+
+	if (budget_us < VL53L0X_MIN_TIMING_BUDGET_US)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	status = read_budget_overhead(Dev, steps, t, &used);
+	if (status != VL53L0X_ERROR_NONE)
+		return status;
+	if (budget_us <= used)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	if (!t->final_period)
+		return VL53L0X_ERROR_NONE;
+	return encode_final_timeout(Dev, budget_us - used, t, &t->encoded);
+}
+
+VL53L0X_Error VL53L0X_apply_timing_budget(VL53L0X_DEV Dev, uint32_t budget_us,
+		const struct VL53L0X_range_timing *t)
+{
+	VL53L0X_Error status = VL53L0X_ERROR_NONE;
+
+	if (t->final_period)
+		status = write_final_timeout(Dev, t, t->encoded);
+	if (status == VL53L0X_ERROR_NONE)
+		VL53L0X_SETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
+			budget_us);
+	return status;
+}
 
 VL53L0X_Error VL53L0X_set_measurement_timing_budget_micro_seconds(VL53L0X_DEV Dev,
 		uint32_t MeasurementTimingBudgetMicroSeconds)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint32_t FinalRangeTimingBudgetMicroSeconds;
-	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
-	uint32_t MsrcDccTccTimeoutMicroSeconds	= 2000;
-	uint32_t StartOverheadMicroSeconds		= 1910;
-	uint32_t EndOverheadMicroSeconds		= 960;
-	uint32_t MsrcOverheadMicroSeconds		= 660;
-	uint32_t TccOverheadMicroSeconds		= 590;
-	uint32_t DssOverheadMicroSeconds		= 690;
-	uint32_t PreRangeOverheadMicroSeconds	= 660;
-	uint32_t FinalRangeOverheadMicroSeconds = 550;
-	uint32_t PreRangeTimeoutMicroSeconds	= 0;
-	uint32_t SubTimeout = 0;
+	struct VL53L0X_range_timing timing;
+	VL53L0X_Error status = VL53L0X_prepare_timing_budget(Dev,
+		MeasurementTimingBudgetMicroSeconds, NULL, &timing);
 
-	LOG_FUNCTION_START("");
+	if (status != VL53L0X_ERROR_NONE)
+		return status;
+	return VL53L0X_apply_timing_budget(Dev, MeasurementTimingBudgetMicroSeconds,
+		&timing);
+}
 
-	if (MeasurementTimingBudgetMicroSeconds < MIN_TIMING_BUDGET_US) {
-		Status = VL53L0X_ERROR_INVALID_PARAMS;
-		return Status;
-	}
+static int matches_budget(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t,
+		uint32_t budget, uint32_t used, uint16_t total)
+{
+	uint16_t encoded;
 
-	FinalRangeTimingBudgetMicroSeconds =
-		MeasurementTimingBudgetMicroSeconds -
-		(StartOverheadMicroSeconds + EndOverheadMicroSeconds);
-
-	Status = VL53L0X_GetSequenceStepEnables(Dev, &SchedulerSequenceSteps);
-
-	if (Status == VL53L0X_ERROR_NONE &&
-		(SchedulerSequenceSteps.TccOn  ||
-		SchedulerSequenceSteps.MsrcOn ||
-		SchedulerSequenceSteps.DssOn)) {
-
-		/* TCC, MSRC and DSS all share the same timeout */
-		Status = get_sequence_step_timeout(Dev,
-					VL53L0X_SEQUENCESTEP_MSRC,
-					&MsrcDccTccTimeoutMicroSeconds);
-
-		/* Subtract the TCC, MSRC and DSS timeouts if they are
-		 * enabled. */
-
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-
-		/* TCC */
-		if (SchedulerSequenceSteps.TccOn) {
-
-			SubTimeout = MsrcDccTccTimeoutMicroSeconds
-				+ TccOverheadMicroSeconds;
-
-			if (SubTimeout <
-				FinalRangeTimingBudgetMicroSeconds) {
-				FinalRangeTimingBudgetMicroSeconds -=
-							SubTimeout;
-			} else {
-				/* Requested timeout too big. */
-				Status = VL53L0X_ERROR_INVALID_PARAMS;
-			}
-		}
-
-		if (Status != VL53L0X_ERROR_NONE) {
-			LOG_FUNCTION_END(Status);
-			return Status;
-		}
-
-		/* DSS */
-		if (SchedulerSequenceSteps.DssOn) {
-
-			SubTimeout = 2 * (MsrcDccTccTimeoutMicroSeconds +
-				DssOverheadMicroSeconds);
-
-			if (SubTimeout < FinalRangeTimingBudgetMicroSeconds) {
-				FinalRangeTimingBudgetMicroSeconds
-							-= SubTimeout;
-			} else {
-				/* Requested timeout too big. */
-				Status = VL53L0X_ERROR_INVALID_PARAMS;
-			}
-		} else if (SchedulerSequenceSteps.MsrcOn) {
-			/* MSRC */
-			SubTimeout = MsrcDccTccTimeoutMicroSeconds +
-						MsrcOverheadMicroSeconds;
-
-			if (SubTimeout < FinalRangeTimingBudgetMicroSeconds) {
-				FinalRangeTimingBudgetMicroSeconds
-							-= SubTimeout;
-			} else {
-				/* Requested timeout too big. */
-				Status = VL53L0X_ERROR_INVALID_PARAMS;
-			}
-		}
-
-	}
-
-	if (Status != VL53L0X_ERROR_NONE) {
-		LOG_FUNCTION_END(Status);
-		return Status;
-	}
-
-	if (SchedulerSequenceSteps.PreRangeOn) {
-
-		/* Subtract the Pre-range timeout if enabled. */
-
-		Status = get_sequence_step_timeout(Dev,
-				VL53L0X_SEQUENCESTEP_PRE_RANGE,
-				&PreRangeTimeoutMicroSeconds);
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-
-		SubTimeout = PreRangeTimeoutMicroSeconds +
-				PreRangeOverheadMicroSeconds;
-
-		if (SubTimeout < FinalRangeTimingBudgetMicroSeconds) {
-			FinalRangeTimingBudgetMicroSeconds -= SubTimeout;
-		} else {
-			/* Requested timeout too big. */
-			Status = VL53L0X_ERROR_INVALID_PARAMS;
-		}
-	}
-
-
-	if (Status == VL53L0X_ERROR_NONE &&
-		SchedulerSequenceSteps.FinalRangeOn) {
-
-		if (FinalRangeTimingBudgetMicroSeconds <= FinalRangeOverheadMicroSeconds)
-			return VL53L0X_ERROR_INVALID_PARAMS;
-		FinalRangeTimingBudgetMicroSeconds -=
-				FinalRangeOverheadMicroSeconds;
-
-		/* Final Range Timeout
-		 * Note that the final range timeout is determined by the timing
-		 * budget and the sum of all other timeouts within the sequence.
-		 * If there is no room for the final range timeout, then an error
-		 * will be set. Otherwise the remaining time will be applied to
-		 * the final range.
-		 */
-		Status = set_sequence_step_timeout(Dev,
-			VL53L0X_SEQUENCESTEP_FINAL_RANGE,
-			FinalRangeTimingBudgetMicroSeconds);
-		if (Status != VL53L0X_ERROR_NONE)
-			return Status;
-
-		VL53L0X_SETPARAMETERFIELD(Dev,
-			MeasurementTimingBudgetMicroSeconds,
-			MeasurementTimingBudgetMicroSeconds);
-	}
-
-	LOG_FUNCTION_END(Status);
-
-	return Status;
+	return budget >= VL53L0X_MIN_TIMING_BUDGET_US && budget > used &&
+		encode_final_timeout(Dev, budget - used, t, &encoded) == VL53L0X_ERROR_NONE &&
+		VL53L0X_decode_timeout(encoded) == total;
 }
 
 VL53L0X_Error VL53L0X_get_measurement_timing_budget_micro_seconds(VL53L0X_DEV Dev,
 		uint32_t *pMeasurementTimingBudgetMicroSeconds)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint32_t requested_budget, requested_final_us = 0;
-	VL53L0X_SchedulerSequenceSteps_t SchedulerSequenceSteps;
-	uint32_t FinalRangeTimeoutMicroSeconds;
-	uint32_t MsrcDccTccTimeoutMicroSeconds	= 2000;
-	uint32_t StartOverheadMicroSeconds		= 1910;
-	uint32_t EndOverheadMicroSeconds		= 960;
-	uint32_t MsrcOverheadMicroSeconds		= 660;
-	uint32_t TccOverheadMicroSeconds		= 590;
-	uint32_t DssOverheadMicroSeconds		= 690;
-	uint32_t PreRangeOverheadMicroSeconds	= 660;
-	uint32_t FinalRangeOverheadMicroSeconds = 550;
-	uint32_t PreRangeTimeoutMicroSeconds	= 0;
+	struct VL53L0X_range_timing t;
+	VL53L0X_Error status;
+	uint32_t requested, used, actual;
+	uint16_t total = 0;
 
-	LOG_FUNCTION_START("");
-
+	status = read_budget_overhead(Dev, NULL, &t, &used);
+	if (status != VL53L0X_ERROR_NONE)
+		return status;
 	VL53L0X_GETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
-		requested_budget);
-	/* Start and end overhead times always present */
-	*pMeasurementTimingBudgetMicroSeconds
-		= StartOverheadMicroSeconds + EndOverheadMicroSeconds;
-
-	Status = VL53L0X_GetSequenceStepEnables(Dev, &SchedulerSequenceSteps);
-
-	if (Status != VL53L0X_ERROR_NONE) {
-		LOG_FUNCTION_END(Status);
-		return Status;
-	}
-
-
-	if (SchedulerSequenceSteps.TccOn  ||
-		SchedulerSequenceSteps.MsrcOn ||
-		SchedulerSequenceSteps.DssOn) {
-
-		Status = get_sequence_step_timeout(Dev,
-				VL53L0X_SEQUENCESTEP_MSRC,
-				&MsrcDccTccTimeoutMicroSeconds);
-
-		if (Status == VL53L0X_ERROR_NONE) {
-			if (SchedulerSequenceSteps.TccOn) {
-				*pMeasurementTimingBudgetMicroSeconds +=
-					MsrcDccTccTimeoutMicroSeconds +
-					TccOverheadMicroSeconds;
-			}
-
-			if (SchedulerSequenceSteps.DssOn) {
-				*pMeasurementTimingBudgetMicroSeconds +=
-				2 * (MsrcDccTccTimeoutMicroSeconds +
-					DssOverheadMicroSeconds);
-			} else if (SchedulerSequenceSteps.MsrcOn) {
-				*pMeasurementTimingBudgetMicroSeconds +=
-					MsrcDccTccTimeoutMicroSeconds +
-					MsrcOverheadMicroSeconds;
-			}
+		requested);
+	actual = used;
+	if (t.final_period) {
+		status = read_final_clocks(Dev, &t, &total);
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
+		actual += final_timeout_us(Dev, &t, total);
+		if (!matches_budget(Dev, &t, requested, used, total)) {
+			/* A minimum request can round just below the input limit.
+			 * Keep it only when its encoding matches the hardware. */
+			requested = actual;
+			if (actual < VL53L0X_MIN_TIMING_BUDGET_US &&
+					matches_budget(Dev, &t, VL53L0X_MIN_TIMING_BUDGET_US,
+						used, total))
+				requested = VL53L0X_MIN_TIMING_BUDGET_US;
 		}
+	} else {
+		/* No final timeout register is active. Report the consumed
+		 * time separately and keep a legal budget for restoration. */
+		if (requested < VL53L0X_MIN_TIMING_BUDGET_US || requested <= used)
+			requested = used < VL53L0X_MIN_TIMING_BUDGET_US ?
+				VL53L0X_MIN_TIMING_BUDGET_US : used + 1U;
 	}
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		if (SchedulerSequenceSteps.PreRangeOn) {
-			Status = get_sequence_step_timeout(Dev,
-				VL53L0X_SEQUENCESTEP_PRE_RANGE,
-				&PreRangeTimeoutMicroSeconds);
-			if (Status != VL53L0X_ERROR_NONE)
-				return Status;
-			*pMeasurementTimingBudgetMicroSeconds +=
-				PreRangeTimeoutMicroSeconds +
-				PreRangeOverheadMicroSeconds;
-		}
-	}
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		if (SchedulerSequenceSteps.FinalRangeOn) {
-			uint32_t used = *pMeasurementTimingBudgetMicroSeconds +
-				FinalRangeOverheadMicroSeconds;
-
-			/* Keep a known request only if it still encodes to the
-			 * observed clocks under the current sequence settings. */
-			if (requested_budget >= MIN_TIMING_BUDGET_US && requested_budget > used)
-				requested_final_us = requested_budget - used;
-			Status = read_step_timeout(Dev,
-					VL53L0X_SEQUENCESTEP_FINAL_RANGE,
-					&FinalRangeTimeoutMicroSeconds, &requested_final_us);
-			if (Status != VL53L0X_ERROR_NONE)
-				return Status;
-			*pMeasurementTimingBudgetMicroSeconds = used + FinalRangeTimeoutMicroSeconds;
-		}
-	}
-
-	if (Status == VL53L0X_ERROR_NONE && !requested_final_us) {
-		VL53L0X_SETPARAMETERFIELD(Dev,
-			MeasurementTimingBudgetMicroSeconds,
-			*pMeasurementTimingBudgetMicroSeconds);
-	}
-
-	LOG_FUNCTION_END(Status);
-	return Status;
+	cache_range_timing(Dev, &t, total);
+	VL53L0X_SETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
+		requested);
+	*pMeasurementTimingBudgetMicroSeconds = actual;
+	return VL53L0X_ERROR_NONE;
 }
-
 
 
 VL53L0X_Error VL53L0X_load_tuning_settings(VL53L0X_DEV Dev,
@@ -1877,7 +1693,9 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 
 		preRangeMacroPCLKS = VL53L0X_calc_timeout_mclks(
 			Dev, preRangeTimeoutMicroSecs, preRangeVcselPCLKS);
-		if (!preRangeMacroPCLKS || !finalRangeMacroPCLKS ||
+		/* An inactive pre-range step contributes no integration time. */
+		if ((!preRangeMacroPCLKS && (preRangeTimeoutMicroSecs || preRangeVcselPCLKS)) ||
+		    !finalRangeMacroPCLKS ||
 		    preRangeMacroPCLKS > UINT16_MAX || finalRangeMacroPCLKS > UINT16_MAX)
 			return VL53L0X_ERROR_INVALID_PARAMS;
 

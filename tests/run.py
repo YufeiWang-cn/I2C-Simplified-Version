@@ -88,7 +88,11 @@ def ranging_tests(cc, objects):
     invalid_filter = run_app("app_filter", *dual, "-DTEST_INVALID_FILTER", "-DWYF_FILTER_WINDOW=4")
     if invalid_filter != b"sensor=0 failed at filter configuration\r\n":
         raise RuntimeError(f"Unexpected median filter report: {invalid_filter!r}")
-    print("PASS: duplicate AXI base and even median window stop the app before sampling")
+    mixed = run_app("app_mixed", *dual, "-DTEST_MIXED_STARTUP", "-DWYF_FILTER_WINDOW=4")
+    if mixed != (b"sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n"
+                 b"sensor=1 failed at filter configuration\r\n"):
+        raise RuntimeError(f"Unexpected mixed startup diagnostics: {mixed!r}")
+    print("PASS: duplicate AXI base, invalid median window and concurrent startup faults")
     trace = run_app("app_range", *dual)
     # The fixture checks the delay passed to usleep each round. The default
     # and a compound macro must both yield 100000 us and identical UART data.
@@ -126,10 +130,17 @@ def firmware_tests(sanitize):
     saved = "-DWYF_PROFILE={7,0,-3000,0}"
     dual = ["-DWYF_SECOND_BASEADDR=0x40010000", "-DWYF_SECOND_PROFILE={8,0,500,0}",
             "-DWYF_FILTER_MODE=VL53L0X_FILTER_KALMAN", "-DWYF_SAMPLE_GAP_MS=0"]
-    for opts in ([], dual, ["-DWYF_MODE=WYF_OFFSET"],
-                 ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved]):
+    valid = [
+        [], dual, ["-DWYF_MODE=WYF_OFFSET"],
+        ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved],
+        ["-DWYF_MODE=WYF_RANGE|0", "-DWYF_FILTER_WINDOW=4|1", "-DWYF_EMA_PERMILLE=248|2",
+         "-DWYF_KALMAN_Q_MM2=4|0", "-DWYF_KALMAN_R_MM2=24|1"],
+        ["-DWYF_MODE=WYF_OFFSET|0", "-DWYF_OFFSET_MM=96|4"],
+        ["-DWYF_MODE=WYF_XTALK|0", "-DWYF_XTALK_MM=512|88", saved],
+    ]
+    for opts in valid:
         check(*cc, *opts, "-fsyntax-only", RANGING / "main.c")
-    for opts, message in [
+    invalid = [
         (["-DWYF_MODE=WYF_OFFEST"], "WYF_OFFEST"),
         (["-DWYF_MODE=3"], "Unknown WYF_MODE"),
         (["-DWYF_SAMPLE_GAP_MS=-1"], "WYF_SAMPLE_GAP_MS does not fit"),
@@ -137,9 +148,16 @@ def firmware_tests(sanitize):
         (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0"], "Invalid white target"),
         (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600"], "supply WYF_PROFILE"),
         (["-DWYF_MODE=WYF_XTALK", saved], "Set WYF_XTALK_MM"),
-    ]:
+        (["-DWYF_FILTER_WINDOW=0&15"], "WYF_FILTER_WINDOW must be"),
+        (["-DWYF_EMA_PERMILLE=0&255"], "WYF_EMA_PERMILLE must be"),
+        (["-DWYF_KALMAN_Q_MM2=0&7"], "Kalman variances must be"),
+        (["-DWYF_KALMAN_R_MM2=0&7"], "Kalman variances must be"),
+        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0&100"], "Invalid white target"),
+        (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=0&600", saved], "Set WYF_XTALK_MM"),
+    ]
+    for opts, message in invalid:
         expect_failure(message, *cc, *opts, "-fsyntax-only", RANGING / "main.c")
-    print("PASS: five valid and seven invalid board configurations")
+    print(f"PASS: {len(valid)} valid and {len(invalid)} invalid board configurations")
     run_test("test_driver", f"-I{IRQ}", DRIVER / "i2c_wyf.c", DRIVER / "i2c_wyf_selftest.c")
     run_test("test_platform", SENSOR / "vl53l0x_platform.c")
 
@@ -155,6 +173,7 @@ def firmware_tests(sanitize):
         check(*cc, "-c", src, "-o", obj)
         objects.append(obj)
     run_test("test_sensor", *objects)
+    run_test("test_parameters", *objects)
     # Apply overrides to the translation unit that actually filters shots.
     calibration = ST / "src/vl53l0x_api_calibration.c"
     variant = BUILD / "calibration_expr.o"

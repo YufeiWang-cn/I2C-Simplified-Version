@@ -18,7 +18,7 @@ void xil_printf(const char *format, ...)
     va_end(args);
 }
 
-#if WYF_MODE == WYF_RANGE
+#if (WYF_MODE) == WYF_RANGE
 static unsigned rounds;
 
 void app_delay(unsigned int usec)
@@ -51,19 +51,25 @@ void app_delay(unsigned int usec)
 int main(void)
 {
     sensor_reset();
-#if WYF_MODE == WYF_OFFSET
+#if (WYF_MODE) == WYF_OFFSET
     uint16_t shots[50];
     for (unsigned i = 0; i < 50; ++i)
         shots[i] = i % 2 ? 99 : 100;
     sensor.samples = shots;
     sensor.sample_count = 50;
-#elif WYF_MODE == WYF_XTALK
+#elif (WYF_MODE) == WYF_XTALK
     sensor.apply_offset = 1;
     sensor.distance_mm = 559; /* 560 mm with the restored offset. */
 #endif
-#if WYF_MODE != WYF_RANGE
+#if (WYF_MODE) != WYF_RANGE
     assert(ranging_main() == 0);
     assert(sensor.starts == 50);
+#elif defined(TEST_MIXED_STARTUP)
+    /* First sensor NACKs. Only the second reaches the invalid filter. */
+    sensor.io_error = I2C_WYF_NACK;
+    assert(ranging_main() == 1);
+    assert(!rounds && !sensor.starts && !sensor_b.starts);
+    assert(sensor.reads && !sensor.writes && sensor_b.reads && sensor_b.writes);
 #elif defined(TEST_DUPLICATE_BASE) || defined(TEST_INVALID_FILTER)
     assert(ranging_main() == 1);
     assert(!rounds && !sensor.starts && !sensor_b.starts);

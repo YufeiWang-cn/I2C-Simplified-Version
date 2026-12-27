@@ -11,6 +11,7 @@ let selectFirst = false;
 let stopDemo = null;
 let session = null;
 let startupFailure = null;
+const startupChannels = new Set();
 
 function mode(label, type) {
     $("mode").textContent = label;
@@ -31,6 +32,7 @@ function updateAlert(selected, source) {
         detail = startupFailure.stage === "filter configuration"
             ? `传感器 ${startupFailure.id} 的滤波配置无效。请检查滤波参数，重新编译并启动程序。`
             : "两路传感器的 AXI 基地址重复。请核对 WYF_SECOND_BASEADDR，重新编译并启动程序。";
+        if (failed) detail += " " + sensorStates[other].line;
     } else {
         title = `传感器 ${other} 已停止`;
         detail = sensorStates[other].line;
@@ -50,11 +52,11 @@ function updateNote() {
     updateAlert(id, source);
     note.dataset.state = source === "offline" ? "" : sensor?.state ?? "";
     if (source === "offline") note.textContent = messages[messages.length - 1];
+    else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (startupFailure) {
         note.dataset.state = "failed";
         note.textContent = `传感器 ${id} 已停止，等待测距程序重新启动。`;
     }
-    else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (sensor?.state === "ready") note.textContent = `传感器 ${id} 已就绪，等待采样。`;
     // The global UART log can contain messages from the other channel.
     else if (source === "live" && (!last || sensor?.state === "waiting"))
@@ -86,17 +88,44 @@ function setSensorState(id, sensor) {
 }
 
 function accept(line) {
+    // ranging/main.c emits startup results in sensor order, then this
+    // header if at least one sensor started. A lone ready or runtime
+    // failure without a header must not erase the other sensor's data.
+    if (line === "sensor,raw_mm,filtered_mm" && startupChannels.size) {
+        recording.beginRun();
+        sensorStates.forEach((_, id) => {
+            if (!startupChannels.has(id)) setSensorState(id, {state: "waiting"});
+        });
+        startupChannels.clear();
+        return log(line);
+    }
     const sample = recording.add(parseFrame(line));
     if (!sample) return log(line);
     $("save").disabled = false;
     if (stopsProgram(sample)) {
         startupFailure = sample;
-        // Keep both channels' history, but neither old distance is current.
-        // Only a new sample on that channel may clear this guard.
-        sensorStates.forEach((_, id) => setSensorState(id, {state: "waiting"}));
+        // A filter failure on sensor 1 can follow sensor 0 failing to
+        // open in this same startup. Keep that independent diagnosis.
+        const keepFirst = sample.stage === "filter configuration" && sample.id === 1 &&
+            startupChannels.has(0) && !startupChannels.has(1) && sensorStates[0]?.state === "failed";
+        if (!keepFirst) setSensorState(0, {state: "waiting"});
+        setSensorState(1, {state: "waiting"});
+        startupChannels.clear();
         return log(line);
     }
     startupFailure = null;
+    if (sample.state === "ready" || initStages.has(sample.stage)) {
+        // The firmware opens sensor 0 first. If it fails in a single-bus
+        // build there is no header, so retire the previous sensor 1 now.
+        if (sample.id === 0 && sample.state === "failed") {
+            recording.beginRun();
+            setSensorState(1, {state: "waiting"});
+        }
+        if (sample.id === 0 || startupChannels.has(sample.id)) startupChannels.clear();
+        startupChannels.add(sample.id);
+    } else {
+        startupChannels.clear();
+    }
     if (sample.state) {
         setSensorState(sample.id, {state: sample.state, line});
         return log(line);
@@ -152,6 +181,7 @@ function reset() {
     session?.discardPartial();
     if (!session) {
         startupFailure = null;
+        startupChannels.clear();
         sensorStates.forEach((_, id) => setSensorState(id, null));
     }
     recording = createRecording();

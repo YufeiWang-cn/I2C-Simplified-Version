@@ -496,7 +496,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_ResetDevice(VL53L0X_DEV Dev);
  * @par Function Description
  * Apply the supplied settings. The crosstalk enable flag and rate are
  * programmed together, using the current linearity gain. An enabled
- * hardware rate outside 8..524287 is rejected before any changes.
+ * hardware rate outside 8..524287, an unrepresentable measurement timer
+ * or an invalid timing budget is rejected before the first write.
+ * A communication failure during the writes may leave partial changes.
  *
  * @note This function Access to the device
  *
@@ -517,6 +519,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
  * the applied hardware rate while device compensation is enabled.
  * The snapshot also preserves a requested timing budget if it still
  * encodes to the observed final timeout for the current sequence.
+ * With final ranging disabled, the snapshot retains a restorable budget.
+ * MSRC and pre-range use separate enable bits and a shared threshold.
  *
  * @note This function Access to the device
  *
@@ -877,6 +881,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSequenceStepsInfo(
  * @par Function Description
  * With a zero oscillator calibration value the period is stored directly
  * in milliseconds. Otherwise it is scaled by the calibration value.
+ * Counts above UINT32_MAX return VL53L0X_ERROR_INVALID_PARAMS without
+ * changing the timer or the cached period.
  *
  * @note This function Access to the device
  *
@@ -1070,7 +1076,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetLimitCheckStatus(VL53L0X_DEV Dev,
  * This function Enable/Disable a specific limit check.
  * The limit check is identified with the LimitCheckId.
  *
- * @note This function doesn't Access to the device
+ * @note Hardware checks access the device. Software checks update the cache.
  *
  * @param   Dev                           Device Handle
  * @param   LimitCheckId                  Limit Check ID
@@ -1094,7 +1100,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetLimitCheckEnable(VL53L0X_DEV Dev,
  * This function get the enable state of a specific limit check.
  * The limit check is identified with the LimitCheckId.
  *
- * @note This function Access to the device
+ * @note MSRC and pre-range read the device. Other checks use the cache.
  *
  * @param   Dev                           Device Handle
  * @param   LimitCheckId                  Limit Check ID

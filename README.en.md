@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.5
+# FPGA I²C Master · VL53L0X ranging v2.0.6
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.5)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.6)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,9 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**What changed in v2.0.5**  VL53L0X parameter snapshots preserve software precision across gain changes. Hardware Sigma checks use the rate the sensor can apply. The monitor reports startup errors before the first sample. The BSP and JTAG tests now compare two reads of the original TX data before writing any test pattern.
+**What changed in v2.0.6**  The ST driver checks the encoded timeout before accepting a new budget and uses the effective integration times for Sigma. It also checks timer overflow and preserves the MSRC and pre-range switches across parameter restores. The monitor keeps both startup errors visible and clears stale readings when switching from two sensors to one. The JTAG test checks TX0 with complementary patterns.
 
-**Upgrading from v2.0.4**  The IP interface remains at `2.0` with packaging revision `5`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core), then clean and rebuild the library and application. For self-tests, refresh the IP catalog, rebuild the BSP and application with the new driver, and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). Export your data before replacing the entire [monitor directory](tools/monitor). The register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
+**Upgrading from v2.0.5**  The IP interface remains at `2.0` with packaging revision `6`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core) and [ranging application](software/apps/ranging), merge your local settings, then clean and rebuild both. Refresh the IP catalog and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). After a failed test, reload trusted TX data before sending. Export your data before replacing the entire [monitor directory](tools/monitor). The BSP driver, register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -129,7 +129,9 @@ Sample-only exports keep the five original columns. When device events are prese
 
 A new serial session selects the first channel that sends a sample. Clearing the log discards any partial line and resets the counters and distance fields. While connected, unresolved faults stay visible. A [single sensor failure](docs/figures/monitor-fault.png) hides that sensor’s old distance. The other sensor can keep sampling. If the failed channel is not selected, a banner identifies it.
 
-A duplicate AXI base or an invalid filter configuration stops the program. The [startup warning](docs/figures/monitor-startup.png) stays visible with the log collapsed and both old readings disappear. Fix the configuration, rebuild and restart. Each channel needs its own new valid sample to display a distance. Within a recording, the CSV logs the original failure once and marks the first subsequent sample on each channel with `resume`.
+A duplicate AXI base or an invalid filter configuration stops the program. The [startup warning](docs/figures/monitor-startup.png) stays visible with the log collapsed and both old readings disappear. If [two errors occur during startup](docs/figures/monitor-mixed.png), select channel 0 to see its model ID error below the plot while the banner reports channel 1’s filter failure. Each channel needs its own fresh valid sample to display a distance.
+
+When switching from two sensors to one, let the monitor receive the initialization messages and CSV header. It clears the absent channel’s old readings and warnings, keeps the history and marks the next sample after a break with `resume`. If startup messages were missed, export the recording and reconnect before starting the firmware again.
 
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
@@ -147,7 +149,9 @@ The application uses a default linearity gain of 1000. At this gain the sensor a
 
 The [rate diagram](docs/figures/xtalk-rate.svg) shows why the individual rate query and a parameter snapshot may differ. At gain 1000, a Q16.16 input of 1093 maps to 136 in Q3.13. The individual query and Sigma calculation use 1088 in Q16.16. When the register matches the configuration, `VL53L0X_GetDeviceParameters` retains 1093 for later software correction. The setter rejects an invalid enabled hardware rate before changing the mode or timer. The timed continuous mode now reads the unscaled period when the oscillator calibration is zero. This timer is independent of `WYF_SAMPLE_GAP_MS`.
 
-The measurement timing budget is a separate setting. In the model a 20,000 µs request reads back as 19,981 µs, below the minimum accepted input. A snapshot retains the requested budget when it matches the current sequence and timeout register. Use a snapshot to restore settings.
+The [timing diagram](docs/figures/timing-budget.svg) shows how two budgets can encode to the same register value. The model reads back 32,908 µs for a 33,000 µs request. A 20,000 µs request reads back as 19,981 µs, below the minimum accepted input. Restore a parameter snapshot to keep a matching request. Sigma uses the decoded durations in both cases. The driver rejects a combined timeout that leaves no time for the final measurement.
+
+Before writing a batch, the driver checks the timing budget, the scaled 32-bit timer and the hardware crosstalk rate. If communication fails during a write, reset and initialize the sensor before retrying. The MSRC and pre-range signal checks have independent enable bits and a shared threshold.
 
 ## Register reference
 

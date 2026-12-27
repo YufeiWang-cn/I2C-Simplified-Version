@@ -21,10 +21,16 @@ namespace eval i2c_wyf_debug {
         return -options $options $result
     }
 
-    proc dispose {name {txn ""}} {
-        if {$txn eq ""} {set txn [get_hw_axi_txns -quiet $name]}
-        if {[llength $txn] > 1} {error "Ambiguous AXI transaction: $name"}
-        if {[llength $txn]} {delete_hw_axi_txn $txn}
+    # Never use -quiet for a transaction we own: it can hide lookup errors.
+    # A missing object is expected only after an attempted deletion.
+    proc lookup {name {previous ""}} {
+        set txn [get_hw_axi_txns $name]
+        if {$previous ne "" && ![llength $txn]} {return ""}
+        if {[llength $txn] != 1} {error "Expected one AXI transaction: $name"}
+        if {$previous ne "" && $txn ne $previous} {
+            error "AXI transaction changed during cleanup: $name"
+        }
+        return $txn
     }
 
     proc access {master address {data ""}} {
@@ -34,23 +40,36 @@ namespace eval i2c_wyf_debug {
             error "AXI transaction name already in use: $name"
         }
         set addr [format %08X $address]
-        set txn ""
+        # A name check alone cannot prove ownership. If creation fails,
+        # a transaction with this name may belong to another caller.
         set code [catch {
             if {$data eq ""} {
                 create_hw_axi_txn $name $master -type read -address $addr
             } else {
                 create_hw_axi_txn $name $master -type write -address $addr -data [word $data]
             }
-            set txn [get_hw_axi_txns $name]
-            if {[llength $txn] != 1} {error "Expected one AXI transaction: $name"}
+        } result options]
+        if {$code} {
+            report_failure "Transaction $name may remain: ownership unknown, no deletion attempted" \
+                {} $code $result $options
+        }
+        set txn ""
+        set code [catch {
+            set txn [lookup $name]
             run_hw_axi $txn
             if {$data eq ""} {word [get_property DATA $txn]}
         } result options]
-        # A failed create/lookup can leave a transaction behind. A failed
-        # delete may already have removed it. Recheck only our exact name.
-        if {[catch {dispose $name $txn} reason cleanup_options]} {
+        # Retry cleanup once. A failed delete can already have removed the
+        # object. Never repeat the bus operation or delete a replacement.
+        if {[catch {
+            if {$txn eq ""} {set txn [lookup $name]}
+            delete_hw_axi_txn $txn
+        } reason cleanup_options]} {
             set detail "AXI transaction cleanup failed for $name: $reason"
-            if {[catch {dispose $name} retry]} {
+            if {[catch {
+                set current [lookup $name $txn]
+                if {$current ne ""} {delete_hw_axi_txn $current}
+            } retry]} {
                 append detail "\nTransaction $name may remain: $retry"
             }
             report_failure $detail $cleanup_options $code $result $options
@@ -75,13 +94,17 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
     if {$saved ne $confirmed} {
         error "AXI TX0 snapshot mismatch: read $saved then $confirmed, no write issued"
     }
-    set expected ABCD1234
-    if {$saved eq $expected} {set expected 5432EDCB}
+    # Exercise both polarities of every bit, even if a persistent read
+    # fault made the two snapshots agree. Neither word should equal TX0.
+    set patterns {ABCD1234 5432EDCB}
+    if {$saved in $patterns} {set patterns {A55AA55A 5AA55AA5}}
     set code [catch {
-        i2c_wyf_debug::access $master $addr $expected
-        set actual [i2c_wyf_debug::access $master $addr]
-        if {$actual ne $expected} {
-            error "AXI readback mismatch: expected $expected, got $actual"
+        foreach expected $patterns {
+            i2c_wyf_debug::access $master $addr $expected
+            set actual [i2c_wyf_debug::access $master $addr]
+            if {$actual ne $expected} {
+                error "AXI readback mismatch: expected $expected, got $actual. Reload TX0 before use."
+            }
         }
     } result options]
     # A completed write need not have changed TX0. Verify restoration even

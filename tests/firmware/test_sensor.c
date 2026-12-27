@@ -567,7 +567,7 @@ static void test_applied_xtalk_rate(void)
                 assert(rate == 1088);
             }
             assert(VL53L0X_PerformSingleRangingMeasurement(&ctx.dev, &result) == 0);
-            assert(result.RangeStatus == 1 && ctx.dev.Data.SigmaEstimate == 1180000);
+            assert(result.RangeStatus == 1 && ctx.dev.Data.SigmaEstimate == 1185000);
             assert(VL53L0X_get_total_xtalk_rate(&ctx.dev, &result, &rate) == 0);
             assert(rate == 1088 * 32);
             assert(VL53L0X_get_total_signal_rate(&ctx.dev, &result, &rate) == 0);
@@ -607,6 +607,7 @@ static void test_intermeasurement_period(void)
 static void test_budget_snapshot(void)
 {
     const VL53L0X_Profile saved = {7, 0, 0, 0};
+    const uint32_t requests[] = {33000, 32908};
     VL53L0X_Context ctx;
     VL53L0X_DeviceParameters_t snapshot = {0};
     VL53L0X_Reading reading = {0};
@@ -615,39 +616,206 @@ static void test_budget_snapshot(void)
     assert(VL53L0X_Open(&ctx, BASE, &saved) == 0);
     sensor.distance_mm = 100;
     sensor.signal = 32;
-    sensor.ambient = 71;
-    /* A rounded 32908 us budget previously moved this sample across
-     * the 18 mm Sigma limit when restoring identical register values. */
-    for (unsigned pass = 0; pass < 2; ++pass) {
-        assert(VL53L0X_Sample(&ctx, &reading) == 0);
-        assert(reading.raw_mm == 100 && ctx.dev.Data.SigmaEstimate == 1173000);
-        assert(word(0x71) == 0x028a);
-        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
-        assert(actual == 32908);
-        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
-        assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
-        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    /* Same register values must put samples on the same side of the
+     * 18 mm Sigma threshold, even before a query or a snapshot restore. */
+    for (unsigned i = 0; i < sizeof requests / sizeof requests[0]; ++i) {
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, requests[i]) == 0);
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            assert(word(0x51) == 0x0096 && word(0x71) == 0x028a);
+            assert(ctx.dev.Data.DeviceSpecificParameters.PreRangeTimeoutMicroSecs == 8061);
+            assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 15329);
+            sensor.ambient = 70;
+            assert(VL53L0X_Sample(&ctx, &reading) == 0);
+            assert(reading.raw_mm == 100 && ctx.dev.Data.SigmaEstimate == 1169000);
+            sensor.ambient = 71;
+            assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+            assert(ctx.range_status == 1 && ctx.dev.Data.SigmaEstimate == 1182000);
+            assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+            assert(actual == 32908);
+            assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+            assert(snapshot.MeasurementTimingBudgetMicroSeconds == requests[i]);
+            assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        }
     }
 
-    /* Discard the request if an external write changes the final timeout. */
+    /* A snapshot must update the live estimator if hardware has changed. */
     ++sensor.regs[0][0x72];
     assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33060);
+    assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 15481);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(reading.raw_mm == 100 && ctx.dev.Data.SigmaEstimate == 1173000);
     assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
-    assert(actual > 32908 && actual != 33000);
     assert(snapshot.MeasurementTimingBudgetMicroSeconds == actual);
     assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
     assert(word(0x71) == 0x028b);
 
-    /* A 20 ms request rounds below the legal input minimum. */
-    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+    /* A direct query must refresh both parts of the combined timeout. */
+    sensor.regs[0][0x52] = 0x97;
+    sensor.regs[0][0x72] = 0x8a;
     assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
-    assert(actual == 19981 && word(0x71) == 0x00d5);
-    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, actual) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(actual == 32923);
+    assert(ctx.dev.Data.DeviceSpecificParameters.PreRangeTimeoutMicroSecs == 8114);
+    assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 15291);
+
+    /* Both an external write and a 20 ms API request produce 0x00d5. */
+    sensor.regs[0][0x52] = 0x96;
+    sensor.regs[0][0x71] = 0;
+    sensor.regs[0][0x72] = 0xd5;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        if (pass)
+            assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+        assert(actual == 19981 && word(0x71) == 0x00d5);
+        assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 2402);
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+        assert(ctx.range_status == 1 && ctx.dev.Data.SigmaEstimate == 1907000);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, actual) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(snapshot.MeasurementTimingBudgetMicroSeconds == 20000);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 33000) == 0);
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(word(0x71) == 0x00d5);
+    }
+    /* A shorter external setting has no equivalent legal request. */
+    sensor.regs[0][0x72] = 0xd4;
     assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
-    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 20000);
-    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 33000) == 0);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds < 19981);
+}
+
+static void test_quantized_sequence(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t snapshot = {0};
+    uint32_t actual;
+    const FixPoint1616_t too_long[] = {1534198, 1540096}; /* 23.41, 23.50 ms */
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    for (unsigned i = 0; i < sizeof too_long / sizeof too_long[0]; ++i) {
+        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+        assert(actual == 32908);
+        /* The last final clock would be lost in the encoded mantissa.
+         * The attempted PRE_RANGE change must roll back completely. */
+        assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE,
+                                             too_long[i]) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(word(0x51) == 0x0096 && word(0x71) == 0x028a);
+        assert(ctx.dev.Data.DeviceSpecificParameters.PreRangeTimeoutMicroSecs == 8061);
+        assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 15329);
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
+    }
+    /* The nearby 23.40 ms request still leaves four final clocks. */
+    assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE, 1533542) == 0);
+    assert(word(0x51) == 0x01da && word(0x71) == 0x01dc);
+    assert(ctx.dev.Data.DeviceSpecificParameters.PreRangeTimeoutMicroSecs == 23329);
+    assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 153);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
+}
+
+static void test_inactive_steps(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t snapshot = {0};
+    uint32_t actual;
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        if (pass)
+            assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_FINAL_RANGE, 0) == 0);
+        else
+            assert(VL53L0X_SetWrapAroundCheckEnable(&ctx.dev, 0) == 0);
+        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+        assert(actual == 17029 && sensor.regs[0][1] == 0x68);
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(!snapshot.WrapAroundCheckEnable && snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+        assert(word(0x71) == 0x028a);
+        assert(ctx.dev.Data.CurrentParameters.MeasurementTimingBudgetMicroSeconds == 20000);
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
+        assert(word(0x71) == 0x028a && sensor.regs[0][1] == 0x68);
+        assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_FINAL_RANGE, 1) == 0);
+        assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(&ctx.dev, &actual) == 0);
+        assert(actual == 32908 && word(0x71) == 0x028a);
+    }
+    assert(VL53L0X_SetSequenceStepEnable(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE, 0) == 0);
+    assert(ctx.dev.Data.DeviceSpecificParameters.PreRangeTimeoutMicroSecs == 0);
+    assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 24137);
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 33000);
     assert(VL53L0X_SetDeviceParameters(&ctx.dev, &snapshot) == 0);
-    assert(word(0x71) == 0x00d5);
+    assert(word(0x71) == 0x029e);
+}
+
+static VL53L0X_Error final_enable(VL53L0X_Context *ctx, int wrap, uint8_t enabled)
+{
+    if (wrap)
+        return VL53L0X_SetWrapAroundCheckEnable(&ctx->dev, enabled);
+    return VL53L0X_SetSequenceStepEnable(&ctx->dev, VL53L0X_SEQUENCESTEP_FINAL_RANGE, enabled);
+}
+
+static void test_final_reactivation(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_DeviceParameters_t request = {0};
+    for (int wrap = 0; wrap <= 1; ++wrap) {
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+        unsigned writes = sensor.writes;
+        sensor.fail_at = sensor.reads + writes + 1;
+        assert(final_enable(&ctx, wrap, 0) == VL53L0X_ERROR_CONTROL_INTERFACE);
+        assert(sensor.writes == writes && sensor.regs[0][1] == 0xe8);
+        assert(ctx.dev.io_error == I2C_WYF_NACK);
+
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+        assert(final_enable(&ctx, wrap, 0) == 0);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+        assert(word(0x71) == 0x028a && sensor.regs[0][1] == 0x68);
+        unsigned start_reads = sensor.reads;
+        assert(final_enable(&ctx, wrap, 1) == 0);
+        unsigned timing_reads = sensor.reads - start_reads;
+        assert(timing_reads > 0);
+        assert(word(0x71) == 0x00d5 && sensor.regs[0][1] == 0xe8);
+        assert(ctx.dev.Data.CurrentParameters.WrapAroundCheckEnable == 1);
+        assert(ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs == 2402);
+
+        /* The pre-range fits by itself but leaves no representable final
+         * timeout. Reject the old budget before setting bit 7. A batch
+         * with enough time must use its own budget on the first attempt. */
+        assert(final_enable(&ctx, wrap, 0) == 0);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 33000) == 0);
+        assert(VL53L0X_SetSequenceStepTimeout(&ctx.dev, VL53L0X_SEQUENCESTEP_PRE_RANGE, 1534198) == 0);
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &request) == 0);
+        writes = sensor.writes;
+        assert(final_enable(&ctx, wrap, 1) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes && sensor.regs[0][1] == 0x68 && word(0x71) == 0x00d5);
+        assert(!ctx.dev.Data.CurrentParameters.WrapAroundCheckEnable);
+        request.WrapAroundCheckEnable = 1;
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &request) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes && sensor.regs[0][1] == 0x68);
+        request.MeasurementTimingBudgetMicroSeconds = 35000;
+        assert(VL53L0X_SetDeviceParameters(&ctx.dev, &request) == 0);
+        assert(sensor.regs[0][1] == 0xe8 && word(0x71) > word(0x51));
+        assert(VL53L0X_GetDeviceParameters(&ctx.dev, &request) == 0);
+        assert(request.WrapAroundCheckEnable && request.MeasurementTimingBudgetMicroSeconds == 35000);
+
+        /* Fail each preflight read and the first write. The enable bit
+         * must stay low until the staged final timeout has been loaded. */
+        for (unsigned nth = 1; nth <= timing_reads + 1; ++nth) {
+            sensor_reset();
+            assert(VL53L0X_Open(&ctx, BASE, NULL) == 0);
+            assert(final_enable(&ctx, wrap, 0) == 0);
+            assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(&ctx.dev, 20000) == 0);
+            writes = sensor.writes;
+            sensor.fail_at = sensor.reads + writes + nth;
+            assert(final_enable(&ctx, wrap, 1) == VL53L0X_ERROR_CONTROL_INTERFACE);
+            assert(ctx.dev.io_error == I2C_WYF_NACK);
+            assert(sensor.writes == writes + (nth > timing_reads));
+            assert(sensor.regs[0][1] == 0x68 && word(0x71) == 0x028a);
+            assert(!ctx.dev.Data.CurrentParameters.WrapAroundCheckEnable);
+        }
+    }
 }
 
 static void test_invalid_batch(void)
@@ -1173,6 +1341,9 @@ int main(void)
     test_applied_xtalk_rate();
     test_intermeasurement_period();
     test_budget_snapshot();
+    test_quantized_sequence();
+    test_inactive_steps();
+    test_final_reactivation();
     test_invalid_batch();
     test_init_errors();
     test_calibration_quality();

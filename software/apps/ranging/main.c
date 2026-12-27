@@ -8,7 +8,7 @@
 #define I2C_WYF_BASEADDR XPAR_I2C_WYF_0_S00_AXI_BASEADDR
 #endif
 
-#if defined(WYF_PROFILE) && WYF_MODE != WYF_OFFSET
+#if defined(WYF_PROFILE) && (WYF_MODE) != WYF_OFFSET
 static const VL53L0X_Profile saved = WYF_PROFILE;
 #define PRIMARY_PROFILE (&saved)
 #else
@@ -22,7 +22,7 @@ static int report_failure(int index, const VL53L0X_Context *ctx, int rc)
     return 1;
 }
 
-#if WYF_MODE == WYF_RANGE
+#if (WYF_MODE) == WYF_RANGE
 
 static const VL53L0X_FilterConfig filter = {
     WYF_FILTER_MODE, WYF_FILTER_WINDOW, WYF_EMA_PERMILLE,
@@ -107,7 +107,7 @@ int main(void)
     int rc = VL53L0X_Open(&ctx, I2C_WYF_BASEADDR, PRIMARY_PROFILE);
     if (rc != I2C_WYF_OK)
         return report_failure(0, &ctx, rc);
-#if WYF_MODE == WYF_OFFSET
+#if (WYF_MODE) == WYF_OFFSET
     xil_printf("White target at %d mm. Keep still.\r\n", WYF_OFFSET_MM);
     rc = VL53L0X_Offset(&ctx, WYF_OFFSET_MM, &result);
 #else

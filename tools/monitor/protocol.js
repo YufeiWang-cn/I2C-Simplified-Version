@@ -1,12 +1,14 @@
 "use strict";
 
 // Firmware stage names only. Never copy a free-form UART diagnostic into CSV.
-const stages = new Set([
-    "configuration", "configuration (duplicate AXI base)", "filter configuration",
+const initStages = new Set([
     "reset", "profile", "IP version", "bus recovery", "model ID", "DataInit", "StaticInit",
     "restore SPAD", "SPAD management", "VHV/phase", "single mode", "millimeters",
     "sigma check", "signal check", "sigma limit", "signal limit", "33 ms budget",
-    "clear interrupt", "disable xtalk", "restore offset", "restore xtalk", "enable xtalk",
+    "clear interrupt", "disable xtalk", "restore offset", "restore xtalk", "enable xtalk"
+]);
+const stages = new Set([
+    ...initStages, "configuration", "configuration (duplicate AXI base)", "filter configuration",
     "clear range error", "range interrupt", "single range", "measure", "xtalk target", "offset target"
 ]);
 
@@ -110,7 +112,14 @@ function createRecording() {
     function rows() {
         return [...channels, ...events].flat().sort((a, b) => a.order - b.order);
     }
-    return {add, channels, rows};
+    // A firmware header starts a new run, even for a channel omitted
+    // this time. Keep its samples, but never join a later shot to them.
+    function beginRun() {
+        channels.forEach((samples, id) => {
+            if (samples.length) interrupted[id] = true;
+        });
+    }
+    return {add, channels, rows, beginRun};
 }
 
 function toCsv(rows) {

@@ -50,29 +50,29 @@ enum { WYF_SELECTED_MODE = WYF_MODE };
 /* Paste the single #define WYF_PROFILE line printed by the calibration run
  * below. Replace it after crosstalk calibration. Never share between units. */
 
-#if WYF_MODE == WYF_XTALK
+#if (WYF_MODE) == WYF_XTALK
 #ifndef WYF_PROFILE
 #error "Run offset calibration and supply WYF_PROFILE first"
 #endif
-#if WYF_XTALK_MM <= 0 || WYF_XTALK_MM > 2000
+#if (WYF_XTALK_MM) <= 0 || (WYF_XTALK_MM) > 2000
 #error "Set WYF_XTALK_MM to the measured grey target distance"
 #endif
-#elif WYF_MODE == WYF_OFFSET
-#if WYF_OFFSET_MM <= 0 || WYF_OFFSET_MM > 2000
+#elif (WYF_MODE) == WYF_OFFSET
+#if (WYF_OFFSET_MM) <= 0 || (WYF_OFFSET_MM) > 2000
 #error "Invalid white target distance"
 #endif
-#elif WYF_MODE == WYF_RANGE
+#elif (WYF_MODE) == WYF_RANGE
 #if (WYF_SAMPLE_GAP_MS) < 0 || (WYF_SAMPLE_GAP_MS) > 4294967
 #error "WYF_SAMPLE_GAP_MS does not fit a 32-bit microsecond delay"
 #endif
-#if WYF_FILTER_WINDOW < 1 || WYF_FILTER_WINDOW > 15
+#if (WYF_FILTER_WINDOW) < 1 || (WYF_FILTER_WINDOW) > 15
 #error "WYF_FILTER_WINDOW must be in [1, 15]"
 #endif
-#if WYF_EMA_PERMILLE < 1 || WYF_EMA_PERMILLE > 1000
+#if (WYF_EMA_PERMILLE) < 1 || (WYF_EMA_PERMILLE) > 1000
 #error "WYF_EMA_PERMILLE must be in [1, 1000]"
 #endif
-#if WYF_KALMAN_Q_MM2 < 1 || WYF_KALMAN_Q_MM2 > 65535 || \
-    WYF_KALMAN_R_MM2 < 1 || WYF_KALMAN_R_MM2 > 65535
+#if (WYF_KALMAN_Q_MM2) < 1 || (WYF_KALMAN_Q_MM2) > 65535 || \
+    (WYF_KALMAN_R_MM2) < 1 || (WYF_KALMAN_R_MM2) > 65535
 #error "Kalman variances must be in [1, 65535] square millimeters"
 #endif
 #else

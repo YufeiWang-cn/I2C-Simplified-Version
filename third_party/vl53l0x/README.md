@@ -16,8 +16,14 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 - During `StaticInit`, the factory count must be 1–12 for non-aperture SPADs or 1–32 for aperture SPADs. An invalid count returns `VL53L0X_ERROR_REF_SPAD_INIT`. Trying to run reference measurements here would use timing values that have yet to be loaded. The later SPAD search starts at three and rejects a missing reference signal.
 - On a cache miss, readback counts only the 44 usable bits in the six-byte map. The first enabled SPAD determines the group. Bits 0–11 are non-aperture and bits 12–43 are aperture. The spare upper nibble of the last byte is ignored during selection and readback.
 - The timing code checks VCSEL decoding, shift bounds and 16-bit macro-clock counts before arithmetic. The combined final timeout must exceed the enabled pre-range timeout. Invalid timing, including a zero integration time in the sigma estimator, returns `VL53L0X_ERROR_INVALID_PARAMS` through the ST API. An I²C read error takes precedence over decoding the register.
-- A single timing budget query returns the decoded value. The snapshot keeps the requested budget only if the current sequence and VCSEL period would encode it to the observed final timeout. This avoids changing the Sigma estimate on restore. In the model the minimum request of 20000 µs reads back as 19981 µs and can be restored using the snapshot.
-- In timed continuous mode the period setter and getter both use milliseconds directly when `OSC_CALIBRATE_VAL` is zero. Otherwise the setter multiplies by the calibration value and the getter divides by it. This timer is independent of the application delay between single shots.
+- A single budget query decodes the actual durations and refreshes the Sigma inputs. The driver also decodes a proposed final timeout before accepting it. If quantization would leave zero final clocks, it rejects the request. The [timing example](../../docs/figures/timing-budget.svg) shows how two requests yield the same integration times.
+- A parameter snapshot preserves a request that matches the current encoding. In the model the minimum request of 20000 µs reads back as 19981 µs. With the final step disabled, a single query reports the active steps' overhead while the snapshot keeps the pending budget. Enabling the final step validates the pending budget first.
+- In timed continuous mode, an oscillator calibration value of zero means the timer stores milliseconds directly. Otherwise the setter multiplies by the calibration value in 64 bits and rejects a result above `UINT32_MAX`. The getter divides by the same factor.
+
+## Parameter writes
+
+- Before any batch write, check the enabled hardware crosstalk rate, scaled timer and requested budget for the target sequence. A later bus error can leave partially written settings. Reset and reinitialize the device in that case.
+- Read the MSRC and pre-range switches from bits 1 and 4 of `0x60`. Both use active-low enables and share a signal threshold. [Parameter tests](../../tests/firmware/test_parameters.c) cover all 256 control bytes, independent toggles and whole-page round trips.
 
 ## Offset resolution
 

@@ -114,7 +114,23 @@ function testProgramStop() {
     assert.equal(recording.add(parseFrame("0,102,102")).breakBefore, false);
 }
 
+function testRunBoundary() {
+    const recording = createRecording();
+    const add = line => recording.add(parseFrame(line));
+    add("sensor=0 ready ID=0xEE recovered=0");
+    recording.beginRun();
+    assert.equal(add("0,150,150").breakBefore, false);
+    assert.equal(add("1,300,300").breakBefore, false);
+    add("sensor=0 ready ID=0xEE recovered=0");
+    recording.beginRun();
+    assert.equal(add("Distance: 151 mm").breakBefore, true);
+    assert.equal(add("1,310,310").breakBefore, true);
+    assert.equal(add("1,311,310").breakBefore, false);
+    assert.equal(recording.rows().length, 7);
+}
+
 testEvents();
 testRetention();
+testRunBoundary();
 testProgramStop();
 console.log("PASS: serial framing, partial reset, event CSV, recovery, retention and legacy samples");

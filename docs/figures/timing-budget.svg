@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="612" viewBox="0 0 1200 612" role="img" aria-labelledby="title desc">
+  <title id="title">VL53L0X 测量预算、寄存器编码与 Sigma 判断</title>
+  <desc id="desc">模型的 33000 与 32908 微秒请求都编码成 0x028A。解码后，553 个总时钟减去 151 个预测距时钟，最终测距使用 402 个时钟。两种设置下同一样本的 Sigma 均超过 18 毫米。</desc>
+  <style>
+    text{font:20px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#173554}
+    .title{font-size:33px;font-weight:700}.k{font-size:19px;font-weight:700;fill:#385978}
+    .small{font-size:18px;fill:#486581}.num{font:bold 30px Consolas,monospace}
+    .blue{fill:#1756af}.teal{fill:#006b64}.white{fill:white;font-weight:700}.warn{fill:#963e15;font-weight:700}
+    .wire{stroke:#7390ac;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <rect width="1200" height="612" rx="24" fill="#f3f7fc"/>
+  <text x="46" y="58" class="title">同一个超时编码，为什么要得到同一个判断？</text>
+  <text x="1154" y="54" text-anchor="end" class="k">VL53L0X　/　寄存器模型</text>
+  <path d="M46 84H1154" stroke="#cfdeeb" stroke-width="2"/>
+  <text x="48" y="122" class="k">01　请求预算</text>
+  <text x="427" y="122" class="k">02　写入并解码</text>
+  <text x="822" y="122" class="k">03　计算有效时长</text>
+  <g fill="#e1edff" stroke="#bcd4f8">
+    <rect x="46" y="142" width="285" height="64" rx="13"/>
+    <rect x="46" y="221" width="285" height="64" rx="13"/>
+  </g>
+  <g text-anchor="middle" class="blue">
+    <text x="188" y="183" class="num blue">33 000 µs</text>
+    <text x="188" y="262" class="num blue">32 908 µs</text>
+  </g>
+  <path class="wire" d="M332 174H356Q367 174 367 185V242Q367 253 356 253H332 M367 214H408M399 205L408 214 399 223 M734 214H801M792 205L801 214 792 223"/>
+  <rect x="426" y="142" width="307" height="143" rx="13" fill="#fff" stroke="#c6d6e8"/>
+  <rect x="820" y="142" width="334" height="143" rx="13" fill="#d9f5ee" stroke="#a3e3d6"/>
+  <g text-anchor="middle">
+    <text x="580" y="180" class="small">总超时寄存器　0x71–0x72</text>
+    <text x="580" y="224" class="num">0x028A</text>
+    <text x="580" y="261">总计 553 个时钟</text>
+    <text x="987" y="180" class="teal">扣除预测距的 151 个时钟</text>
+    <text x="987" y="224" class="num teal">553 − 151 = 402</text>
+    <text x="987" y="261" class="teal">最终测距 15 329 µs</text>
+  </g>
+  <rect x="46" y="310" width="1108" height="163" rx="16" fill="#fff" stroke="#d1dfec"/>
+  <text x="71" y="351" class="k">单项读回　32 908 µs</text>
+  <text x="1129" y="351" text-anchor="end" class="small">快照保留与当前寄存器匹配的请求值</text>
+  <clipPath id="strip"><rect x="71" y="372" width="1058" height="53" rx="9"/></clipPath>
+  <g clip-path="url(#strip)">
+    <path d="M71 372h306v53H71z" fill="#4a6481"/>
+    <path d="M377 372h259v53H377z" fill="#2262b7"/>
+    <path d="M636 372h493v53H636z" fill="#007d73"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="224" y="406" class="white">其余开销　9 518 µs</text>
+    <text x="506" y="406" class="white">预测距　8 061 µs</text>
+    <text x="883" y="406" class="white">最终测距　15 329 µs</text>
+  </g>
+  <text x="71" y="456" class="small">色带按时长占比排列。预测距与最终测距的时钟周期不同。</text>
+  <rect x="46" y="495" width="1108" height="88" rx="15" fill="#fff0df"/>
+  <text x="71" y="530" class="warn">两次 Sigma 均为 1 182 000，高于 18 mm 阈值 1 179 648（Q16.16）</text>
+  <text x="71" y="561" class="small">样本 100 mm　·　信号 32/128 MCPS　·　环境光 71/128 MCPS　·　串扰补偿关闭</text>
+  <text x="1128" y="546" text-anchor="end" class="warn">RangeStatus = 1　无效</text>
+</svg>

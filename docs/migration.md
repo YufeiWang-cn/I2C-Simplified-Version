@@ -1,18 +1,29 @@
 # 工程迁移
 
-## 从 v2.0.4 升级到 v2.0.5
+## 从 v2.0.5 升级到 v2.0.6
 
-[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 5。接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE`、串口格式和 CSV 列均未改变。硬件配置相同时可以继续使用 v2.0.4 的比特流与 XSA。
+[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 6。接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置未变时，沿用 v2.0.5 的比特流、XSA 和 BSP 即可。`VERSION` 仍为 `0x00020000`。
 
 | 已有工程 | 需要更新的内容 |
 | --- | --- |
-| 测距与校准 | 替换 [ST 核心](../third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾将单项读回值写回配置，低 3 位无法从寄存器反推，请优先使用原始校准记录 |
-| 直接调用 ST API | 需要保存和恢复参数时，成对使用 `VL53L0X_GetDeviceParameters` 和 `VL53L0X_SetDeviceParameters`。查看芯片实际采用的串扰率时，使用[单项查询](calibration.md#非默认线性增益下的串扰补偿)。定时连续模式下，振荡校准值为 0 时按原始毫秒数读取测量周期 |
-| BSP 自检 | 刷新 Vivado 的 IP 目录，确认 Vitis 使用[新版驱动](../hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)。重新生成并编译 BSP，清理并重建应用。手动导入时同步替换 `i2c_wyf_selftest.c` |
-| JTAG 自检 | 重新加载[调试脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。若操作和清理都失败，检查两条错误信息，按提示核实本次创建的事务是否残留 |
-| PC 监视器 | 导出已有记录，替换整个 [tools/monitor](../tools/monitor) 并刷新。确认页眉显示 `v2.0.5`。若看到[启动失败](figures/monitor-startup.png)，修正配置后重新编译、下载程序 |
+| 测距与校准 | 备份 `WYF_PROFILE` 和 `WYF_SECOND_PROFILE`。更新 [ST 核心](../third_party/vl53l0x/core)的头文件和源文件，替换 [main.c](../software/apps/ranging/main.c)，将板级参数合入新版 [board_config.h](../software/apps/ranging/board_config.h)。清理并重编库与 ELF，复位传感器再运行 |
+| 直接调用 ST API | 先查看[测量预算与参数恢复](calibration.md#测量预算与参数恢复)。过短的最终测距时长、周期溢出等配置会返回 `VL53L0X_ERROR_INVALID_PARAMS`。同一读数在 Sigma 阈值附近可能改变有效性，请用实际标靶复测 |
+| JTAG 自检 | 刷新 IP 目录并重新加载[脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。若自检失败，按下文检查事务对象并重新装载 TX 数据 |
+| PC 监视器 | 导出已有记录，替换整个 [tools/monitor](../tools/monitor) 并刷新。确认页眉显示 `v2.0.6`。保留串口连接切换单双路时，确保收到完整的启动信息和采样表头。参见[双路故障示例](figures/monitor-mixed.png) |
 
-以下小节保留历史升级步骤。各节所列修订号对应当时的版本。直接升级到当前版本时，使用上表的封装和驱动。
+以下小节保留历史升级步骤。各节所列修订号对应当时的版本。跨版本升级请同时检查中间版本涉及的 RTL、驱动与目录变化。
+
+## 从 v2.0.4 升级到 v2.0.5
+
+[IP 封装](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/db7d0b3359b3319b40a0866f90d4db5611901830/hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 5。接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL、地址映射、驱动接口、`WYF_PROFILE`、串口格式和 CSV 列均未改变。硬件配置相同时可以继续使用 v2.0.4 的比特流与 XSA。
+
+| 已有工程 | 需要更新的内容 |
+| --- | --- |
+| 测距与校准 | 替换 [ST 核心](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/db7d0b3359b3319b40a0866f90d4db5611901830/third_party/vl53l0x/core)，保留本机配置，清理并重编库与应用。若曾将单项读回值写回配置，低 3 位无法从寄存器反推，请优先使用原始校准记录 |
+| 直接调用 ST API | v2.0.5 在默认序列下可成对使用 `VL53L0X_GetDeviceParameters` 和 `VL53L0X_SetDeviceParameters`。关闭最终测距、更改底层超时或修改限值开关的项目请先升级到 v2.0.6。查看芯片实际采用的串扰率时，使用[单项查询](calibration.md#非默认线性增益下的串扰补偿)。定时连续模式下，振荡校准值为 0 时按原始毫秒数读取测量周期 |
+| BSP 自检 | 刷新 Vivado 的 IP 目录，确认 Vitis 使用[新版驱动](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/db7d0b3359b3319b40a0866f90d4db5611901830/hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src)。重新生成并编译 BSP，清理并重建应用。手动导入时同步替换 `i2c_wyf_selftest.c` |
+| JTAG 自检 | 重新加载[调试脚本](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/db7d0b3359b3319b40a0866f90d4db5611901830/hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。若操作和清理都失败，检查两条错误信息，按提示核实本次创建的事务是否残留 |
+| PC 监视器 | 导出已有记录，替换整个 [tools/monitor](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/db7d0b3359b3319b40a0866f90d4db5611901830/tools/monitor) 并刷新。确认页眉显示 `v2.0.5`。若看到[启动失败](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/db7d0b3359b3319b40a0866f90d4db5611901830/docs/figures/monitor-startup.png)，修正配置后重新编译、下载程序 |
 
 ## 从 v2.0.3 升级到 v2.0.4
 
@@ -53,7 +64,8 @@
 ### 使用 IP 自带示例时
 
 - [AXI 仿真](../hardware/ip/i2c_wyf/example_designs/bfm_design/design.tcl) 在独立仿真文件集中运行自带的 100 MHz 激励。无需额外的厂商 BFM 或生成的地址头文件。
-- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，再连续读取 TX0 两次。两次结果不一致时退出，不写 TX0。若一致，试写并检查读回，再恢复和核对原值。若恢复失败，请在下一笔传输前核对 TX0。请勿与其他访问同一 IP 的程序并行运行。
+- [JTAG 调试工程](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/design.tcl) 单独使用 JTAG-to-AXI Master。先核对时钟、复位和约束，再生成并下载这个工程的比特流。独占该主机时，按 [AMD 调试说明](https://docs.amd.com/r/2022.2-English/ug835-vivado-tcl-commands/report_hw_axi_txn) 初始化主机。加载[自检脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)只定义函数，按建工程脚本输出的实际基地址和主机名执行 `i2c_wyf_hw_test`。自检读取版本，再连续读取 TX0 两次。两次结果不一致时退出，不写 TX0。若一致，用互补图案分别试写并检查读回，再尝试恢复和核对原值。请勿与其他访问同一 IP 的程序并行运行。
+- **自检失败时**　持续读错同一位会让原始快照也出错。排除读写故障后，在下一笔传输前从可信数据重新装载 TX0。脚本只清理能确认属于本次创建的事务。创建失败、同名对象被替换或查询持续失败时，请根据报错中的事务名在 Hardware Manager 中核对归属，避免误删其他事务。
 - 以上两项均为独立的寄存器示例。按[测距上板流程](../README.md#接入开发板)搭建的 PS 工程无需执行这些脚本。
 
 ## 从重构前的目录迁移

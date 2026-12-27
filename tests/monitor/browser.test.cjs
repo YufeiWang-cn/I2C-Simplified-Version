@@ -351,6 +351,97 @@ async function testStartupFaults(page) {
     await page.waitForSelector("[data-type=offline]");
 }
 
+async function testRestartChannels(page) {
+    const ready0 = "sensor=0 ready ID=0xEE recovered=0\r\n";
+    const ready1 = "sensor=1 ready ID=0xEE recovered=0\r\n";
+    const failed0 = "sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n";
+    const failed1 = failed0.replace("sensor=0", "sensor=1");
+    const header = "sensor,raw_mm,filtered_mm\r\n";
+    const filter = "sensor=1 failed at filter configuration\r\n";
+    await page.selectOption("#channel", "0");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+
+    // The first bus can NACK before the other aborts the entire app.
+    await page.evaluate(text => window.emitChunk(text), failed0 + filter);
+    await page.waitForSelector("#alert");
+    assert.match(await page.textContent("#alert"), /测距程序已停止.*传感器 1 的滤波/s);
+    assert.match(await page.textContent("#note"), /传感器 0 已停止.*model ID.*rc=-3, ST=-20/);
+    assert(await page.evaluate(() => !document.querySelector("details").open));
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",0,,,,failed,model ID,-3,-20,", ",1,,,,failed,filter configuration,,,"
+    ]);
+    await page.selectOption("#channel", "1");
+    assert.match(await page.textContent("#alert"), /model ID.*rc=-3/);
+    assert.match(await page.textContent("#note"), /传感器 1 已停止/);
+    await page.click("#reset");
+    await page.selectOption("#channel", "0");
+    assert.match(await page.textContent("#note"), /model ID/);
+    assert(await page.isDisabled("#save"));
+
+    await receive(page, ready0 + ready1 + header + "0,111,111\n1,222,222\n", "#raw", "111");
+    assert(await page.isHidden("#alert"));
+    await page.selectOption("#channel", "1");
+    await page.click("#freeze");
+    // A standalone ready must not stop its peer. The header confirms
+    // that the new firmware only initialized channel 0.
+    await page.evaluate(text => window.emitChunk(text), ready0 + "sensor,raw_mm,");
+    await page.waitForFunction(() => recording.rows().length === 5);
+    assert.equal(await page.textContent("#raw"), "222");
+    await page.evaluate(() => window.emitChunk("filtered_mm\r\n0,112,112\n"));
+    await page.waitForFunction(() => sequence === 3);
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.equal(await page.textContent("#note"), "等待传感器 1 的数据。");
+    assert.equal(await page.textContent("#count"), "1");
+    assert.equal(await page.getAttribute("#freeze", "aria-pressed"), "true");
+    await page.click("#freeze");
+    assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, "1,260,261\n", "#raw", "260");
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MM", "MM"]);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",0,,,,ready,,,,0", ",1,,,,ready,,,,0",
+        "1,0,111,111,0,,,,,", "2,1,222,222,0,,,,,", ",0,,,,ready,,,,0",
+        "3,0,112,112,0,resume,,,,", "4,1,260,261,0,resume,,,,"
+    ]);
+
+    // Keep an initialization failure from the current run but remove
+    // it after a complete single-channel boot, even if the UI is paused.
+    await page.selectOption("#channel", "0");
+    await receive(page, ready0 + failed1 + header + "0,120,120\n", "#raw", "120");
+    assert.match(await page.textContent("#alert"), /传感器 1 已停止/);
+    await page.click("#freeze");
+    await page.evaluate(text => window.emitChunk(text), ready0 + header + "0,130,130\n");
+    await page.waitForFunction(() => sequence === 6);
+    assert(await page.isHidden("#alert"));
+    assert.doesNotMatch(await page.getAttribute("#channel option:last-child", "label"), /已停止/);
+    await page.selectOption("#channel", "1");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#count"), "2");
+    await receive(page, failed0 + ready1 + header + "1,320,320\n", "#raw", "320");
+    assert.match(await page.textContent("#alert"), /传感器 0 已停止/);
+
+    // A later filter failure cannot revive an earlier run's diagnostic.
+    await page.evaluate(text => window.emitChunk(text), filter);
+    await page.waitForFunction(() => document.getElementById("alert").textContent.includes("滤波"));
+    await page.selectOption("#channel", "0");
+    assert.doesNotMatch(await page.textContent("#note"), /model ID/);
+
+    // A single-bus firmware that cannot open sensor 0 never prints a
+    // header. A runtime failure on that same bus must not retire sensor 1.
+    await page.selectOption("#channel", "1");
+    await receive(page, ready0 + ready1 + header + "0,170,170\n1,380,380\n", "#raw", "380");
+    await page.evaluate(() => window.emitChunk("sensor=0 failed at single range (rc=-3, ST=-20)\n"));
+    await page.waitForSelector("#alert");
+    assert.equal(await page.textContent("#raw"), "380");
+    await page.evaluate(text => window.emitChunk(text), failed0);
+    await page.waitForFunction(() => document.getElementById("alert").textContent.includes("model ID"));
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#note"), "等待传感器 1 的数据。");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testFirmwareTrace(page, filename) {
     await page.selectOption("#channel", "0");
     const trace = fs.readFileSync(filename, "ascii");
@@ -402,9 +493,10 @@ async function main() {
         await testPausedRecovery(page);
         await testEmptyChannel(page);
         await testStartupFaults(page);
+        await testRestartChannels(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, reconnect");
     } finally {
         await browser.close();
     }
