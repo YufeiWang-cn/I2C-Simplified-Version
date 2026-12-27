@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="658" viewBox="0 0 1200 658" role="img" aria-labelledby="title description">
+<title id="title">串扰补偿开启时，距离增加 1 mm，Sigma 如何变化？</title>
+<desc id="description">寄存器模型。1078 mm 时 Sigma 原始值为 3166000，1079 mm 时旧版回绕到 983000，新版为 3169000。18 mm 阈值对应 1179648。新版两次均拒绝样本。</desc>
+<style>
+text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#173655;font-size:21px}
+.title{font-size:34px;font-weight:700}.small{font-size:18px;fill:#48627d}.mono{font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:22px;font-weight:700}
+.head{font-weight:700;font-size:23px}.ok{fill:#066f68}.old{fill:#a83d13}.muted{fill:#516981}
+</style>
+<rect width="1200" height="658" rx="22" fill="#f3f7fc"/>
+<text x="44" y="58" class="title">距离增加 1 mm，为什么旧版会误收样本？</text>
+<text x="1156" y="56" text-anchor="end" class="mono muted">VL53L0X / 寄存器模型</text>
+<text x="44" y="102" class="small">串扰补偿开启　·　33 ms 预算　·　32 个有效 SPAD　·　信号 13/128 MCPS　·　环境光 20/128 MCPS　·　串扰率原始值 104</text>
+<rect x="44" y="130" width="1112" height="354" rx="16" fill="white" stroke="#cfdded" stroke-width="2"/>
+<text x="72" y="175" class="head">Sigma 估算值</text>
+<text x="257" y="175" class="small">单位 mm，条形长度按实际比例绘制</text>
+<text x="1118" y="175" class="small" text-anchor="end">原始值（Q16.16）　　判定</text>
+<path d="M248 205H848M248 450H848" stroke="#d6e0ed" stroke-width="2"/>
+<text x="72" y="243" font-weight="700">1,078 mm</text>
+<text x="72" y="270" class="small">两版一致</text>
+<rect x="248" y="223" width="579.71" height="40" rx="6" fill="#315981"/>
+<text x="991" y="251" class="mono" text-anchor="end">3,166,000</text>
+<text x="1118" y="251" text-anchor="end" font-weight="700">拒绝</text>
+<path d="M72 290H1128" stroke="#e0e8f1"/>
+<text x="72" y="335" font-weight="700">1,079 mm</text>
+<text x="72" y="360" class="small old">v2.0.8</text>
+<rect x="248" y="315" width="180" height="40" rx="6" fill="#d86935"/>
+<text x="991" y="343" class="mono old" text-anchor="end">983,000</text>
+<text x="1118" y="343" class="old" text-anchor="end" font-weight="700">误接受</text>
+<text x="72" y="410" font-weight="700">1,079 mm</text>
+<text x="72" y="435" class="small ok">v2.0.9</text>
+<rect x="248" y="390" width="580.26" height="40" rx="6" fill="#087e76"/>
+<text x="991" y="418" class="mono ok" text-anchor="end">3,169,000</text>
+<text x="1118" y="418" class="ok" text-anchor="end" font-weight="700">拒绝</text>
+<path d="M464 205V450" stroke="#fff" stroke-width="5"/><path d="M464 205V450" stroke="#b65c19" stroke-width="2.5" stroke-dasharray="6 5"/>
+<text x="480" y="342" class="small old">18 mm 阈值（原始值 1,179,648）</text>
+<rect x="44" y="506" width="1112" height="72" rx="12" fill="#ddf5f0"/>
+<text x="69" y="551" class="ok" font-weight="700">脉宽校正乘积为 4,296,071,936，超过 32 位无符号上限。新版保留 64 位中间值，再舍入和缩放。</text>
+<text x="44" y="622" class="small">复现条件　最终信号阈值从默认 32/128 调低到 12/128 MCPS。图中为模型计算值，未测量实板精度。</text>
+</svg>

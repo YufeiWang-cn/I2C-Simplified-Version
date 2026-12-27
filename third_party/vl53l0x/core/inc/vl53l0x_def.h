@@ -478,6 +478,8 @@ typedef struct {
 	/*!< Pointer for Tuning Settings table */
 	uint8_t UseInternalTuningSettings;
 	/*!< Indicate if we use	 Tuning Settings table */
+	uint8_t SingleShotDiscarded;
+	/*!< Ignore result registers after a cancelled or failed single shot. */
 	uint16_t LinearityCorrectiveGain;
 	/*!< Linearity Corrective Gain value in x1000 */
 	uint16_t DmaxCalRangeMilliMeter;

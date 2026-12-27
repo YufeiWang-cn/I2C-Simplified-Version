@@ -1196,11 +1196,14 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetLimitCheckValue(VL53L0X_DEV Dev,
  * @par Function Description
  * This function get a the current value of the signal used for the limit check.
  * To obtain the latest value you should run a ranging before.
+ * SIGMA_FINAL_RANGE returns zero if disabled or if the last
+ * completed shot did not compute Sigma. Re-enable and take a new
+ * measurement to refresh the estimate.
  * RANGE_IGNORE_THRESHOLD reports Q16.16 MCPS per effective SPAD,
  * as used by the comparison. Zero SPADs yield zero. Values outside
  * the Q16.16 range saturate to UINT32_MAX.
  *
- * @note This function Access to the device
+ * @note This query reads the cached measurement without device access.
  *
  * @param   Dev                           Device Handle
  * @param   LimitCheckId                  Limit Check ID
@@ -1248,9 +1251,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetWrapAroundCheckEnable(VL53L0X_DEV Dev,
 
 /**
  * @brief   Set Dmax Calibration Parameters for a given device
- * When one of the parameter is zero, this function will get parameter
- * from NVM.
- * @note This function doesn't Access to the device
+ * Passing either parameter as zero selects the 400 mm NVM calibration.
+ * @note Only an uncached NVM request accesses the device. A latched
+ * I/O error fails an NVM request even on a cache hit.
  *
  * @param   Dev                    Device Handle
  * @param   RangeMilliMeter        Calibration Distance
@@ -1264,8 +1267,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDmaxCalParameters(VL53L0X_DEV Dev,
 /**
  * @brief  Get Dmax Calibration Parameters for a given device
  *
- *
- * @note This function Access to the device
+ * @note Reads the stored parameters without accessing the device.
  *
  * @param   Dev                     Device Handle
  * @param   pRangeMilliMeter        Pointer to Calibration Distance
@@ -1433,7 +1435,12 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformOffsetCalibration(VL53L0X_DEV Dev,
  * @a VL53L0X_SetParameters()
  * This is a non-blocking function.
  * This function will change the VL53L0X_State from VL53L0X_STATE_IDLE to
- * VL53L0X_STATE_RUNNING.
+ * VL53L0X_STATE_RUNNING. For a single shot, wait for data ready, read the
+ * result and clear the interrupt before starting another measurement.
+ * Reading a completed shot returns to IDLE. Use StopMeasurement to cancel
+ * an outstanding shot. Do not write registers directly while it runs.
+ * If the shot reports a range error, clear the interrupt before starting
+ * again. Cancelled or failed shots cannot be read back as measurements.
  *
  * @note This function Access to the device
  *
@@ -1800,12 +1807,15 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetStopCompletedStatus(VL53L0X_DEV Dev,
  * @brief Clear given system interrupt condition
  *
  * @par Function Description
- * Clear given interrupt(s).
+ * Clear and verify both range and error interrupts. During a single
+ * shot this may discard an error, never a normal unread measurement.
+ * A failed clear leaves the pending shot locked until recovery.
  *
  * @note This function Access to the device
  *
  * @param   Dev                  Device Handle
- * @param   InterruptMask        Mask of interrupts to clear
+ * @param   InterruptMask        Reserved, pass zero
+ * @return  VL53L0X_ERROR_INVALID_COMMAND    A normal single shot is pending
  * @return  VL53L0X_ERROR_NONE    Success
  * @return  VL53L0X_ERROR_INTERRUPT_NOT_CLEARED    Cannot clear interrupts
  *
@@ -1938,6 +1948,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSpadAmbientDamperFactor(VL53L0X_DEV Dev,
  *                                       1:=aperture, 0:=Non-Aperture
  * @return  VL53L0X_ERROR_NONE            Success
  * @return  VL53L0X_ERROR_REF_SPAD_INIT   Error in the Ref Spad procedure.
+ * If management starts and fails, the SPAD map is no longer trusted.
+ * Reset the device and initialize again before using it.
  * @return  VL53L0X_ERROR_INVALID_COMMAND
  * Requires an idle device with final ranging enabled and valid timing.
  * @return  "Other error code"           See ::VL53L0X_Error

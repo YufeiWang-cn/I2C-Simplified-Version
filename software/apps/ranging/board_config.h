@@ -84,12 +84,8 @@ WYF_CHECK_RANGE(WYF_KALMAN_R_MM2, 1, 65535);
 typedef char WYF_MODE_mismatch[(WYF_SELECTED_MODE == WYF_BUILD_MODE) ? 1 : -1];
 #undef WYF_CHECK_RANGE
 
-/* A uintmax_t cast after the fact cannot detect an unsigned 32-bit
- * intermediate wrapping back into range. Recheck the documented numeric
- * expressions with the preprocessor's intmax_t / uintmax_t arithmetic.
- * Mirror the filter enum only for this check, never for mode selection.
- * Neither check can detect every intermediate overflow. Use ULL operands
- * before multiplying large values and keep the result within uint64_t. */
+/* Compare the application value with a wide evaluation too, even when
+ * both results would fit. Mirror filter enum names only for this check. */
 enum {
     WYF_C_OFF = VL53L0X_FILTER_OFF, WYF_C_MEDIAN = VL53L0X_FILTER_MEDIAN,
     WYF_C_MEAN = VL53L0X_FILTER_MEAN, WYF_C_EMA = VL53L0X_FILTER_EMA,
@@ -106,32 +102,32 @@ typedef char WYF_filter_enum_changed[
      VL53L0X_FILTER_KALMAN == WYF_C_KALMAN) ? 1 : -1];
 
 #if WYF_BUILD_MODE == WYF_XTALK
-#if (WYF_XTALK_MM) > 2000
-#error "WYF_XTALK_MM_out_of_range"
-#endif
+#define WYF_INPUT WYF_XTALK_MM
+#define WYF_DIAGNOSTIC WYF_XTALK_MM_out_of_range_wide
+#include "board_value.h"
 #elif WYF_BUILD_MODE == WYF_OFFSET
-#if (WYF_OFFSET_MM) > 2000
-#error "WYF_OFFSET_MM_out_of_range"
-#endif
+#define WYF_INPUT WYF_OFFSET_MM
+#define WYF_DIAGNOSTIC WYF_OFFSET_MM_out_of_range_wide
+#include "board_value.h"
 #elif WYF_BUILD_MODE == WYF_RANGE
-#if (WYF_FILTER_MODE) > VL53L0X_FILTER_KALMAN
-#error "WYF_FILTER_MODE_out_of_range"
-#endif
-#if (WYF_SAMPLE_GAP_MS) > 4294967
-#error "WYF_SAMPLE_GAP_MS_out_of_range"
-#endif
-#if (WYF_FILTER_WINDOW) > 15
-#error "WYF_FILTER_WINDOW_out_of_range"
-#endif
-#if (WYF_EMA_PERMILLE) > 1000
-#error "WYF_EMA_PERMILLE_out_of_range"
-#endif
-#if (WYF_KALMAN_Q_MM2) > 65535
-#error "WYF_KALMAN_Q_MM2_out_of_range"
-#endif
-#if (WYF_KALMAN_R_MM2) > 65535
-#error "WYF_KALMAN_R_MM2_out_of_range"
-#endif
+#define WYF_INPUT WYF_FILTER_MODE
+#define WYF_DIAGNOSTIC WYF_FILTER_MODE_out_of_range_wide
+#include "board_value.h"
+#define WYF_INPUT WYF_SAMPLE_GAP_MS
+#define WYF_DIAGNOSTIC WYF_SAMPLE_GAP_MS_out_of_range_wide
+#include "board_value.h"
+#define WYF_INPUT WYF_FILTER_WINDOW
+#define WYF_DIAGNOSTIC WYF_FILTER_WINDOW_out_of_range_wide
+#include "board_value.h"
+#define WYF_INPUT WYF_EMA_PERMILLE
+#define WYF_DIAGNOSTIC WYF_EMA_PERMILLE_out_of_range_wide
+#include "board_value.h"
+#define WYF_INPUT WYF_KALMAN_Q_MM2
+#define WYF_DIAGNOSTIC WYF_KALMAN_Q_MM2_out_of_range_wide
+#include "board_value.h"
+#define WYF_INPUT WYF_KALMAN_R_MM2
+#define WYF_DIAGNOSTIC WYF_KALMAN_R_MM2_out_of_range_wide
+#include "board_value.h"
 #endif
 
 #undef VL53L0X_FILTER_OFF

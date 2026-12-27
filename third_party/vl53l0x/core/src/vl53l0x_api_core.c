@@ -240,8 +240,12 @@ VL53L0X_Error VL53L0X_get_info_from_device(VL53L0X_DEV Dev, uint8_t option)
 	ReadDataFromDeviceDone = VL53L0X_GETDEVICESPECIFICPARAMETER(Dev,
 			ReadDataFromDeviceDone);
 
-	/* This access is done only once after that a GetDeviceInfo or
-	 * datainit is done*/
+	/* Each NVM group is cached independently. A hit must neither touch
+	 * the page selector nor hide an earlier transport failure. */
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if ((ReadDataFromDeviceDone & option) == option)
+		return VL53L0X_ERROR_NONE;
 	if (ReadDataFromDeviceDone != 7) {
 
 		Status |= VL53L0X_WrByte(Dev, 0x80, 0x01);
@@ -1492,8 +1496,8 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	FixPoint1616_t sigmaEstimateP1;
 	FixPoint1616_t sigmaEstimateP2;
 	FixPoint1616_t sigmaEstimateP3;
-	FixPoint1616_t deltaT_ps;
-	FixPoint1616_t pwMult;
+	uint64_t deltaT_ps;
+	uint64_t pwMult;
 	uint64_t sigmaEstRtn;
 	FixPoint1616_t sigmaEstimate;
 	FixPoint1616_t xTalkCorrection;
@@ -1506,10 +1510,9 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	FixPoint1616_t diff2_mcps;
 	uint64_t ambientRatio;
 	int64_t signalDifference;
-	FixPoint1616_t sqr1;
-	FixPoint1616_t sqr2;
-	FixPoint1616_t sqrSum;
-	FixPoint1616_t sqrtResult_centi_ns;
+	uint64_t sqr1;
+	uint64_t sqr2;
+	uint64_t sqrtResult_centi_ns;
 	FixPoint1616_t sqrtResult;
 	FixPoint1616_t totalSignalRate_mcps;
 	FixPoint1616_t correctedSignalRate_mcps;
@@ -1610,7 +1613,6 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 
 	if (peakSignalRate_kcps == 0) {
 		*pSigmaEstimate = cSigmaEstMax;
-		PALDevDataSet(Dev, SigmaEstimate, cSigmaEstMax);
 		*pDmax_mm = 0;
 	} else {
 		if (vcselTotalEventsRtn < 1)
@@ -1626,8 +1628,8 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 
 		sigmaEstimateP3 = 2 * isqrt64(vcselTotalEventsRtn * 12U);
 
-		/* uint32 * FixPoint1616 = FixPoint1616 */
-		deltaT_ps = pRangingMeasurementData->RangeMilliMeter *
+		/* Preserve the entire 16-bit range before scaling to Q16.16. */
+		deltaT_ps = (uint64_t)pRangingMeasurementData->RangeMilliMeter *
 					cTOF_per_mm_ps;
 
 		/*
@@ -1646,70 +1648,30 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		/* vcselRate + xtalkCompRate */
 		diff2_mcps = (((uint64_t)peakSignalRate_kcps << 16) + 500) / 1000;
 
-		/* Shift by 8 bits to increase resolution prior to the
-		 * division */
-		xTalkCorrection = ((uint64_t)diff1_mcps << 8) / diff2_mcps;
+		/* The correction is a fraction. The peak is rounded to whole
+		 * kcps, so a tiny signal can give a ratio just above unity. */
+		xTalkCorrection = diff1_mcps >= diff2_mcps ? (1U << 16) :
+			(uint32_t)(((uint64_t)diff1_mcps << 8) / diff2_mcps) << 8;
 
-		/* FixPoint2408 << 8 = FixPoint1616 */
-		xTalkCorrection <<= 8;
-
-		if(pRangingMeasurementData->RangeStatus != 0){
-			pwMult = 1 << 16;
+		if (pRangingMeasurementData->RangeStatus != 0) {
+			pwMult = 1U << 16;
 		} else {
-			/* FixPoint1616/uint32 = FixPoint1616 */
-			pwMult = deltaT_ps/cVcselPulseWidth_ps; /* smaller than 1.0f */
-
-			/*
-			 * FixPoint1616 * FixPoint1616 = FixPoint3232, however both
-			 * values are small enough such that32 bits will not be
-			 * exceeded.
-			 */
-			pwMult *= ((1 << 16) - xTalkCorrection);
-
-			/* (FixPoint3232 >> 16) = FixPoint1616 */
-			pwMult =  (pwMult + c16BitRoundingParam) >> 16;
-
-			/* FixPoint1616 + FixPoint1616 = FixPoint1616 */
-			pwMult += (1 << 16);
-
-			/*
-			 * At this point the value will be 1.xx, therefore if we square
-			 * the value this will exceed 32 bits. To address this perform
-			 * a single shift to the right before the multiplication.
-			 */
-			pwMult >>= 1;
-			/* FixPoint1715 * FixPoint1715 = FixPoint3430 */
-			pwMult = pwMult * pwMult;
-
-			/* (FixPoint3430 >> 14) = Fix1616 */
-			pwMult >>= 14;
+			/* The flight time can exceed the pulse width. Keep both
+			 * the corrected product and its square wide. Preserve the
+			 * Q17.15 rounding used for short distances. */
+			pwMult = deltaT_ps / cVcselPulseWidth_ps;
+			pwMult *= (1U << 16) - xTalkCorrection;
+			pwMult = (pwMult + c16BitRoundingParam) >> 16;
+			pwMult = (pwMult + (1U << 16)) >> 1;
+			pwMult = (pwMult * pwMult) >> 14;
 		}
 
-		/* FixPoint1616 * uint32 = FixPoint1616 */
-		sqr1 = pwMult * sigmaEstimateP1;
-
-		/* (FixPoint1616 >> 16) = FixPoint3200 */
-		sqr1 = (sqr1 + 0x8000) >> 16;
-
-		/* FixPoint3200 * FixPoint3200 = FixPoint6400 */
-		sqr1 *= sqr1;
-
-		sqr2 = sigmaEstimateP2;
-
-		/* (FixPoint1616 >> 16) = FixPoint3200 */
-		sqr2 = (sqr2 + 0x8000) >> 16;
-
-		/* FixPoint3200 * FixPoint3200 = FixPoint6400 */
-		sqr2 *= sqr2;
-
-		/* FixPoint64000 + FixPoint6400 = FixPoint6400 */
-		sqrSum = sqr1 + sqr2;
-
-		/* SQRT(FixPoin6400) = FixPoint3200 */
-		sqrtResult_centi_ns = VL53L0X_isqrt(sqrSum);
-
-		/* (FixPoint3200 << 16) = FixPoint1616 */
-		sqrtResult_centi_ns <<= 16;
+		/* Even a 16-bit range gives pwMult < 94^2 in Q16.16.
+		 * Squaring the rounded width and converting its root back
+		 * to Q16.16 both need more than 32 bits. */
+		sqr1 = (pwMult * sigmaEstimateP1 + 0x8000) >> 16;
+		sqr2 = (sigmaEstimateP2 + 0x8000) >> 16;
+		sqrtResult_centi_ns = (uint64_t)isqrt64(sqr1 * sqr1 + sqr2 * sqr2) << 16;
 
 		/*
 		 * Note that the Speed Of Light is expressed in um per 1E-10
@@ -1754,7 +1716,7 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		sqr2 = sigmaEstRef * sigmaEstRef;
 
 		/* sqrt(FixPoint3232) = FixPoint1616 */
-		sqrtResult = VL53L0X_isqrt((sqr1 + sqr2));
+		sqrtResult = isqrt64(sqr1 + sqr2);
 		/*
 		 * Note that the Shift by 4 bits increases resolution prior to
 		 * the sqrt, therefore the result must be shifted by 2 bits to
@@ -1769,12 +1731,11 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		}
 
 		*pSigmaEstimate = (uint32_t)(sigmaEstimate);
-		PALDevDataSet(Dev, SigmaEstimate, *pSigmaEstimate);
 		Status = VL53L0X_calc_dmax(
 			Dev,
 			totalSignalRate_mcps,
 			correctedSignalRate_mcps,
-			pwMult,
+			(FixPoint1616_t)pwMult,
 			sigmaEstimateP1,
 			sigmaEstimateP2,
 			peakVcselDuration_us,
@@ -1813,7 +1774,7 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 	uint8_t SignalRateFinalRangeLimitCheckEnable = 0;
 	uint8_t SignalRefClipLimitCheckEnable = 0;
 	uint8_t RangeIgnoreThresholdLimitCheckEnable = 0;
-	FixPoint1616_t SigmaEstimate;
+	FixPoint1616_t SigmaEstimate = 0;
 	FixPoint1616_t SigmaLimitValue;
 	FixPoint1616_t SignalRefClipValue;
 	FixPoint1616_t RangeIgnoreThresholdValue;
@@ -1995,6 +1956,9 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 			&SignalRateFinalRangeLimitCheckEnable);
 
 	if (Status == VL53L0X_ERROR_NONE) {
+		/* Publish only a completed shot. A shot without estimation
+		 * must invalidate any previous value across a re-enable. */
+		PALDevDataSet(Dev, SigmaEstimate, SigmaEstimate);
 		if ((SigmaLimitCheckEnable == 0) || (SigmaLimitflag == 1))
 			Temp8 = 1;
 		else

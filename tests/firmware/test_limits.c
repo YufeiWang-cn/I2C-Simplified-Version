@@ -222,6 +222,112 @@ static void test_weak_signal(void)
     }
 }
 
+static void test_xtalk_width(void)
+{
+    /* The range sweep tests fixed-point arithmetic on register values,
+     * not the optical range of the module. All cases use 32 SPADs. */
+    static const struct {
+        uint16_t signal, ambient, threshold, accepted, boundary;
+        uint32_t before, after;
+    } cases[] = {
+        {13, 20, 12, 124, 1079, 3166000, 3169000},
+        {16, 16, 16, 267, 1249, 2933000, 2936000},
+        {32, 16, 32, 929, 2000, 2097000, 2098000}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        VL53L0X_Reading reading;
+        uint32_t previous = 0;
+        unsigned accepted = 0;
+        boot();
+        assert(!VL53L0X_SetXTalkCompensationRateMegaCps(DEV, 104));
+        assert(!VL53L0X_SetXTalkCompensationEnable(DEV, 1));
+        assert(!VL53L0X_SetLimitCheckValue(DEV, FINAL, cases[i].threshold * 512U));
+        sensor.signal = cases[i].signal;
+        sensor.ambient = cases[i].ambient;
+        for (unsigned r = 0; r <= UINT16_MAX; ++r) {
+            sensor.distance_mm = (uint16_t)r;
+            int rc = VL53L0X_Sample(&ctx, &reading);
+            uint32_t sigma = ctx.dev.Data.SigmaEstimate;
+            assert(sigma >= previous);
+            assert(rc == (sigma > (18U << 16) ? VL53L0X_INVALID_RANGE : 0));
+            if (r >= 30 && r <= 2000 && !rc)
+                ++accepted;
+            if (r == cases[i].boundary - 1U)
+                assert(sigma == cases[i].before);
+            if (r == cases[i].boundary)
+                assert(sigma == cases[i].after && ctx.range_status == 1);
+            previous = sigma;
+        }
+        assert(previous == 42960814U);
+        assert(accepted == cases[i].accepted);
+    }
+
+    /* With no return signal, 32 * 48 / 65536 MCPS of crosstalk rounds
+     * down to 23 kcps. The correction must not exceed unity. */
+    VL53L0X_Reading reading;
+    boot();
+    assert(!VL53L0X_SetXTalkCompensationRateMegaCps(DEV, 48));
+    assert(!VL53L0X_SetXTalkCompensationEnable(DEV, 1));
+    sensor.signal = 0;
+    sensor.ambient = 0;
+    sensor.distance_mm = 0;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+    uint32_t zero_distance = ctx.dev.Data.SigmaEstimate;
+    sensor.distance_mm = UINT16_MAX;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+    assert(ctx.dev.Data.SigmaEstimate == zero_distance);
+}
+
+static void test_sigma_current(void)
+{
+    VL53L0X_Reading reading;
+    FixPoint1616_t current;
+    boot();
+    sensor.signal = 32;
+    sensor.ambient = 480;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+    assert(!VL53L0X_GetLimitCheckCurrent(DEV, SIGMA, &current) && current == 6878000);
+    assert(!VL53L0X_SetLimitCheckEnable(DEV, SIGMA, 0));
+    assert(!VL53L0X_GetLimitCheckCurrent(DEV, SIGMA, &current) && !current);
+    sensor.signal = 1024;
+    sensor.ambient = 0;
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(!ctx.dev.Data.SigmaEstimate && !ctx.dev.Data.LastRangeMeasure.RangeDMaxMilliMeter);
+    assert(!VL53L0X_GetLimitCheckCurrent(DEV, SIGMA, &current) && !current);
+    assert(!VL53L0X_SetLimitCheckEnable(DEV, SIGMA, 1));
+    assert(!VL53L0X_GetLimitCheckCurrent(DEV, SIGMA, &current) && !current);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    assert(!VL53L0X_GetLimitCheckCurrent(DEV, SIGMA, &current) && current == 126000);
+}
+
+static void test_dmax_cache(void)
+{
+    uint16_t range;
+    uint8_t enabled;
+    FixPoint1616_t rate;
+    boot();
+    unsigned base = sensor.reads + sensor.writes;
+    assert(!VL53L0X_SetDmaxCalParameters(DEV, 0, 0));
+    assert(sensor.reads + sensor.writes > base);
+    assert(ctx.dev.Data.DeviceSpecificParameters.ReadDataFromDeviceDone == 5);
+    base = sensor.reads + sensor.writes;
+    sensor.fail_at = base + 1;
+    assert(!VL53L0X_SetDmaxCalParameters(DEV, 450, 65536));
+    assert(!VL53L0X_SetDmaxCalParameters(DEV, 450, 0));
+    assert(!VL53L0X_SetDmaxCalParameters(DEV, 0, 65536));
+    assert(!VL53L0X_GetDmaxCalParameters(DEV, &range, &rate));
+    assert(range == 400 && rate == ctx.dev.Data.DeviceSpecificParameters.SignalRateMeasFixed400mm);
+    assert(sensor.reads + sensor.writes == base);
+
+    /* A genuine failure on a different operation is still sticky. */
+    assert(!VL53L0X_SetDmaxCalParameters(DEV, 450, 65536));
+    assert(VL53L0X_GetWrapAroundCheckEnable(DEV, &enabled) == VL53L0X_ERROR_CONTROL_INTERFACE);
+    assert(VL53L0X_SetDmaxCalParameters(DEV, 0, 0) == VL53L0X_ERROR_CONTROL_INTERFACE);
+    assert(!VL53L0X_GetDmaxCalParameters(DEV, &range, &rate));
+    assert(range == 450 && rate == 65536);
+    assert(sensor.reads + sensor.writes == sensor.fail_at);
+}
+
 static void test_dmax(void)
 {
     VL53L0X_Reading reading;
@@ -296,8 +402,12 @@ int main(void)
     test_event_count();
     test_signal_per_spad();
     test_weak_signal();
+    test_xtalk_width();
+    test_sigma_current();
+    test_dmax_cache();
     test_dmax();
     test_snapshot();
+    puts("PASS: 196608 crosstalk pulse widths, Sigma lifecycle and cached NVM reads");
     puts("PASS: shared thresholds, per-SPAD limits, snapshots, DMax and 567216 weak-signal cases");
     return 0;
 }

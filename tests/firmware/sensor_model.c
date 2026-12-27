@@ -173,13 +173,21 @@ static int write_byte(SensorModel *s, u8 reg, u8 value)
     r[reg] = value;
     if (s->page == 7 && reg == 0x83 && value == 0)
         read_nvm(s);
-    if (s->page == 0 && reg == 0 && (value & 1))
-        start_measurement(s);
-    if (s->page == 0 && reg == 0x0b && (value & 1)) {
+    if (s->page == 0 && reg == 0) {
+        if (value & 1)
+            start_measurement(s);
+        else if (!value)
+            s->pending = 0;
+    }
+    if (s->page == 0 && reg == 0x0b && (value & 3)) {
         ++s->clears;
         if (s->stuck_irq) return I2C_WYF_OK;
-        r[0x13] = 0;
-        r[0x14] &= 0xfe;
+        if (value & 1) {
+            r[0x13] &= 0xf8;
+            r[0x14] &= 0xfe;
+        }
+        if (value & 2)
+            r[0x13] &= 0xe7;
     }
     return I2C_WYF_OK;
 }

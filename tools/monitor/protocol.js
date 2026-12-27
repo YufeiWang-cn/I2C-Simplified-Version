@@ -42,7 +42,7 @@ function stopsProgram(frame) {
 
 // Calibration prints a target line and a profile instead of a sampling
 // header. Recognize those boundaries without adding synthetic CSV events.
-function calibrationStatus(line) {
+function calibrationStatus(line, pending) {
     const target = /^(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
     if (target && +target[2] <= 2000)
         return {kind: target[1] === "White" ? "offset" : "xtalk", mm: +target[2]};
@@ -53,8 +53,15 @@ function calibrationStatus(line) {
         const [, spads, aperture, offset, rate] = profile.map(Number);
         if (spads >= 3 && spads <= (aperture ? 32 : 12) &&
             offset >= -512000 && offset <= 511000 && offset % 250 === 0 &&
-            (rate === 0 || (rate >= 8 && rate < 524288)))
+            (rate === 0 || (rate >= 8 && rate < 524288))) {
+            // Offset calibration clears crosstalk. XTalk rejects a zero rate.
+            // Keep checking against the same target after a conflicting line.
+            // With no pending prompt either kind of saved profile is usable.
+            if ((pending?.kind === "offset" && rate !== 0) ||
+                (pending?.kind === "xtalk" && rate === 0))
+                return {...pending, mismatch: true};
             return {kind: "complete"};
+        }
     }
     return null;
 }

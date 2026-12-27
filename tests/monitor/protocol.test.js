@@ -14,6 +14,24 @@ for (const text of ["White target at 0 mm. Keep still.", "Grey target at 2001 mm
                     "White target at 100 mm.", "#define WYF_PROFILE { 1, 0, bad, 20 }", "WYF_PROFILE"])
     assert.equal(calibrationStatus(text), null);
 
+// The same standalone profile has different meaning after a target prompt.
+const white = calibrationStatus("White target at 100 mm. Keep still.");
+const grey = calibrationStatus("Grey target at 600 mm. Keep still.");
+const offset = "#define WYF_PROFILE { 7, 0, 500, 0 }";
+const xtalk = "#define WYF_PROFILE { 7, 0, 500, 8 }";
+for (const [target, good, conflict] of [[white, offset, xtalk], [grey, xtalk, offset]]) {
+    const warning = calibrationStatus(conflict, target);
+    assert.deepEqual(warning, {...target, mismatch:true});
+    assert.deepEqual(calibrationStatus(conflict, warning), warning);
+    const complete = calibrationStatus(good, warning);
+    assert.deepEqual(complete, {kind:"complete"});
+    assert.deepEqual(calibrationStatus(conflict, complete), {kind:"complete"});
+    assert.deepEqual(calibrationStatus(conflict, null), {kind:"complete"});
+    assert.equal(calibrationStatus("#define WYF_PROFILE { 7, 0, 500, 7 }", target), null);
+}
+assert.deepEqual(calibrationStatus("Grey target at 600 mm. Keep still.", white), grey);
+assert.deepEqual(calibrationStatus("White target at 100 mm. Keep still.", grey), white);
+
 const rows = [];
 const feed = lineStream(line => rows.push(parseFrame(line)));
 feed("0,298,");

@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.8
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.9
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.8 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.8)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.9 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.9)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,19 +36,19 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-### v2.0.8 更新要点
+### v2.0.9 更新要点
 
-相位校准失败后，驱动会阻止普通测距，避免把校准结果当成距离。重新启用最终测距步骤时，驱动按当前周期重算时长。本次还修复了弱信号下的 Sigma 判定、DMax 和每个 SPAD 的信号计算。监视器会单独保留最近一次有效校准参数。
+在手动调用 ST 接口时，参考 SPAD 管理失败会阻止后续采样，未读出的单次测量也受到保护。开启串扰补偿后，脉宽计算使用 64 位中间值，避免距离增加时 Sigma 因溢出而骤降。串口监视器会核对标靶类型，遇到矛盾结果时保留上一次可信参数。
 
-[查看相位恢复过程](docs/figures/phase-recovery.svg) · [查看校准结果](docs/figures/monitor-profile.png) · [查看回归数据](docs/verification.md#阶段一--错误回归)
+[查看 Sigma 边界对照](docs/figures/sigma-xtalk.svg) · [查看校准冲突提示](docs/figures/monitor-conflict.png) · [查看回归数据](docs/verification.md#阶段一--错误回归)
 
-| 使用方式 | 从 v2.0.7 升级 |
+| 使用方式 | 从 `v2.0.8` 升级 |
 | --- | --- |
 | 测距与校准 | 备份每颗传感器的配置，更新 [ST 核心](third_party/vl53l0x/core)、[测距库](software/lib/vl53l0x)和[应用](software/apps/ranging)。合并基地址、滤波和校准配置，清理并重编库与 ELF，复位传感器再运行 |
-| Vivado 调试 | 刷新 IP 目录，重新加载 [JTAG 自检脚本](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。新增的全零或全一图案可检出一位跟随另一位反码的故障 |
+| 自定义编译参数 | 将 [board_value.h](software/apps/ranging/board_value.h) 与 [board_config.h](software/apps/ranging/board_config.h) 一起导入。保留本机设置，检查大数乘法的操作数宽度 |
 | 串口监视器 | 导出 CSV 并另存校准参数，替换整个 [tools/monitor](tools/monitor) 后刷新。串口格式和 CSV 列定义不变 |
 
-**硬件配置相同时可以沿用 v2.0.7 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号升至 `8`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
+**硬件配置相同时可以沿用 v2.0.8 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号仍为 `8`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -266,7 +266,7 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 
 | 来源 | 参加编译的文件 | 头文件目录 |
 | --- | --- | --- |
-| [测距应用](software/apps/ranging) | `main.c`，保留同目录的 `board_config.h` | `software/apps/ranging` |
+| [测距应用](software/apps/ranging) | `main.c`，同目录保留 `board_config.h` 和 `board_value.h` | `software/apps/ranging` |
 | [传感器库](software/lib/vl53l0x) | `vl53l0x.c`、`vl53l0x_filter.c`、`vl53l0x_compat.c`、`vl53l0x_platform.c` | `software/lib/vl53l0x` 下的全部头文件 |
 | [ST API 1.0.2](third_party/vl53l0x) | `third_party/vl53l0x/core/src` 下全部 5 个 `.c` | `third_party/vl53l0x/core/inc` |
 | [AXI 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src) | BSP 已包含驱动时跳过。否则加入 `i2c_wyf.c` | 同目录的 `i2c_wyf.h` |
@@ -300,7 +300,7 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 
 **配置提示**　直接将 `WYF_MODE` 设为 `WYF_RANGE`、`WYF_OFFSET` 或 `WYF_XTALK`。请勿用滤波枚举控制工作模式。出现 `WYF_MODE_mismatch` 时检查模式定义。中值窗口的奇偶性由滤波器在启动时检查。
 
-数值宏使用预处理器能计算的整数常量表达式，支持上表的五种滤波枚举。请先把 `sizeof`、C 类型转换或其他枚举换成等效的整数常量。编译时会分别检查 C 表达式的结果和预处理器宽位运算的上界。大数乘法要在乘之前使用 `ULL`，例如 `5000000ULL * 1000 / 5000`。这两道检查无法发现每一种中间溢出。
+数值宏需要使用预处理器能计算的整数常量表达式，支持上表的五种滤波枚举。请先把 `sizeof`、C 类型转换或其他枚举换成等效的整数常量。编译期同时检查 C 实际值和宽位计算结果。例如 `(5000000U*1000U)/5000000U` 在 32 位运算中会得到 141 而非 1000，现在会被拒绝。乘法前加宽写成 `(5000000ULL*1000U)/5000000U`。涉及固定位宽时优先用 `UINT32_MAX >> 30`。组合掩码或非 GCC 工具链请显式写出 `UINT32_MAX`，详见[迁移指南](docs/migration.md)。两种计算若都已溢出，检查仍可能无法发现，请保留足够位宽。
 
 ### 下载和串口验收
 
@@ -341,7 +341,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 - **启动失败**　双路 AXI 基地址重复或滤波配置非法会让测距程序退出。即使日志折叠，页面也会[显示停止原因](docs/figures/monitor-startup.png)，并隐藏两路旧读数。[同一次启动有两处故障](docs/figures/monitor-mixed.png)时，顶部显示停机原因，选中 0 路仍能在图下看到该路读型号 ID 失败的错误码。
 - **切换单双路**　保留串口连接时，让监视器收到新一轮初始化消息和采样表头。未参与本轮的通道会清除旧读数和告警，保留历史。每路收到新的有效样本后才显示距离。如果下载时丢失了启动消息，先导出记录，断开并重连串口后再启动程序。
 - **切换到校准**　收到白靶、灰靶提示或有效参数时，监视器会[隐藏两路旧距离](docs/figures/monitor-calibration.png)，保留历史。即使错过首行，收到 `offset target` 或 `xtalk target` 失败消息也会结束两路旧采样。重新测距后曲线从新样本开始。
-- **保存校准参数**　展开“连接说明与最近的设备消息”，复制[最近一次有效参数](docs/figures/monitor-profile.png)整行。它独立于最近 10 条日志，CSV 不包含该行。再次校准、清空或切换数据来源前请先另存。只有通过 SPAD 数、偏移和串扰率等检查的参数行才会触发完成提示。
+- **保存校准参数**　展开“连接说明与最近的设备消息”，复制[最近一次有效参数](docs/figures/monitor-profile.png)整行。它独立于最近 10 条日志，CSV 不包含该行。再次校准、清空或切换数据来源前请先另存。收到标靶提示后，白靶结果的串扰率须为 0，灰靶须为 8–524287（Q16.16 原始值）。[参数与标靶冲突](docs/figures/monitor-conflict.png)时会告警并保留上次有效值。没有提示时仍可接收独立参数行，请自行核对物理模块和校准来源。
 - **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。串口仍连接时，清空记录会保留尚未解除的故障提示。
 - **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
 
@@ -437,9 +437,15 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 
 ![两种 VCSEL 周期切换结果，可用配置校准一次，不可用配置不写寄存器](docs/figures/vcsel.svg)
 
-**相位校准报错后怎么办？**　上板时先停止采样，检查总线，复位并重新初始化传感器。只清中断不足以确认配置有效。下图用寄存器模型重现 `ST=-6` 后的重试，核对工作序列、读回预算和下一次真正启动的操作。默认示例保留调优表中的周期。
+**校准报错后怎么办？**　上板时先停止采样，检查总线，复位并重新初始化传感器。只清中断不足以确认配置有效。参考 SPAD 管理失败后，即使序列已恢复，也不能只重做相位校准。下图专门展示相位校准返回 `ST=-6` 后的模型重试。默认示例保留调优表中的周期。
 
 ![错误中断后，重新校准成功才允许采样。下一次采样启动普通测距一次，读回预算 32953 微秒](docs/figures/phase-recovery.svg)
+
+**使用 ST 的非阻塞单次测量时**，请在启动后等待就绪、读回结果并清中断，再修改配置。若决定丢弃未读结果，先显式停止。详见[测量状态与故障恢复](docs/calibration.md#校准异常与测距恢复)。
+
+![串扰补偿模型对照，1079 mm 时旧版误接受，新版保持拒绝](docs/figures/sigma-xtalk.svg)
+
+图中把信号阈值调低至 12/128 MCPS 来复现边界。默认阈值仍为 0.25 MCPS。图示数据来自寄存器模型，[测量条件与断言](docs/verification.md#阶段一--错误回归)可在本地复跑。
 
 | [board_config.h](software/apps/ranging/board_config.h) 的 `WYF_MODE` | 适用场景 | 程序行为 |
 | --- | --- | --- |

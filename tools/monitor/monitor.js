@@ -103,6 +103,14 @@ function beginCalibration() {
 function showCalibration(status, line) {
     beginCalibration();
     calibration = status;
+    $("calibration").toggleAttribute("data-warning", !!status.mismatch);
+    if (status.mismatch) {
+        $("calibration-title").textContent = "校准参数与标靶不符";
+        const rule = status.kind === "offset"
+            ? "白靶偏移校准的串扰率应为 0。" : "灰靶串扰校准的串扰率应大于 0。";
+        $("calibration-detail").textContent = rule + "未更新校准参数，请核对串口记录并重新校准。";
+        return;
+    }
     const complete = status.kind === "complete";
     if (complete) {
         // Keep the last usable result separate from the rolling UART log.
@@ -117,7 +125,7 @@ function showCalibration(status, line) {
 }
 
 function accept(line) {
-    const status = calibrationStatus(line);
+    const status = calibrationStatus(line, calibration);
     if (status) {
         showCalibration(status, line);
         return log(line);
@@ -125,7 +133,9 @@ function accept(line) {
     // ranging/main.c emits startup results in sensor order, then this
     // header if at least one sensor started. A lone ready or runtime
     // failure without a header must not erase the other sensor's data.
-    if (line === "sensor,raw_mm,filtered_mm" && startupChannels.size) {
+    // A header also ends a pending calibration if its ready lines were lost.
+    if (line === "sensor,raw_mm,filtered_mm" && (startupChannels.size || calibration)) {
+        calibration = null;
         recording.beginRun();
         sensorStates.forEach((_, id) => {
             if (!startupChannels.has(id)) setSensorState(id, {state: "waiting"});

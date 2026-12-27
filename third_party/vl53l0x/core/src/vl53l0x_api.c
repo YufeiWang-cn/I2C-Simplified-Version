@@ -190,6 +190,15 @@ VL53L0X_Error VL53L0X_GetPalState(VL53L0X_DEV Dev, VL53L0X_State *pPalState)
 	return Status;
 }
 
+/* In single-shot mode the result registers belong to the caller until
+ * it consumes that shot or explicitly stops it. */
+static int single_pending(VL53L0X_DEV Dev)
+{
+	return PALDevDataGet(Dev, PalState) == VL53L0X_STATE_RUNNING &&
+		PALDevDataGet(Dev, CurrentParameters).DeviceMode ==
+			VL53L0X_DEVICEMODE_SINGLE_RANGING;
+}
+
 /* Only reset or full calibration can leave a calibration error. Never
  * re-initialize a sensor underneath an active continuous acquisition. */
 static VL53L0X_Error configuration_status(VL53L0X_DEV Dev)
@@ -198,7 +207,8 @@ static VL53L0X_Error configuration_status(VL53L0X_DEV Dev)
 
 	if (Dev->io_error)
 		return VL53L0X_ERROR_CONTROL_INTERFACE;
-	if (state == VL53L0X_STATE_ERROR || state == VL53L0X_STATE_RUNNING)
+	if (state == VL53L0X_STATE_UNKNOWN || state == VL53L0X_STATE_ERROR ||
+			state == VL53L0X_STATE_RUNNING)
 		return VL53L0X_ERROR_INVALID_COMMAND;
 	return VL53L0X_ERROR_NONE;
 }
@@ -268,6 +278,9 @@ VL53L0X_Error VL53L0X_GetPowerMode(VL53L0X_DEV Dev, VL53L0X_PowerModes *pPowerMo
 VL53L0X_Error VL53L0X_SetOffsetCalibrationDataMicroMeter(VL53L0X_DEV Dev,
 	int32_t OffsetCalibrationDataMicroMeter)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -321,6 +334,9 @@ static VL53L0X_Error set_xtalk(VL53L0X_DEV Dev, uint16_t gain,
 VL53L0X_Error VL53L0X_SetLinearityCorrectiveGain(VL53L0X_DEV Dev,
 	int16_t LinearityCorrectiveGain)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -399,6 +415,9 @@ VL53L0X_Error VL53L0X_GetTotalSignalRate(VL53L0X_DEV Dev,
 /* Group PAL Init Functions */
 VL53L0X_Error VL53L0X_SetDeviceAddress(VL53L0X_DEV Dev, uint8_t DeviceAddress)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -556,6 +575,9 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 VL53L0X_Error VL53L0X_SetTuningSettingBuffer(VL53L0X_DEV Dev,
 	uint8_t *pTuningSettingBuffer, uint8_t UseInternalTuningSettings)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 
 	LOG_FUNCTION_START("");
@@ -985,6 +1007,9 @@ static void cache_shared_limit(VL53L0X_DEV Dev, FixPoint1616_t rate)
 VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 	const VL53L0X_DeviceParameters_t *pDeviceParameters)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status;
 	uint16_t gain = PALDevDataGet(Dev, LinearityCorrectiveGain);
 	int i;
@@ -1133,6 +1158,8 @@ VL53L0X_Error VL53L0X_SetDeviceMode(VL53L0X_DEV Dev, VL53L0X_DeviceModes DeviceM
 
 	LOG_FUNCTION_START("%d", (int)DeviceMode);
 
+	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_RUNNING)
+		return VL53L0X_ERROR_INVALID_COMMAND;
 	switch (DeviceMode) {
 	case VL53L0X_DEVICEMODE_SINGLE_RANGING:
 	case VL53L0X_DEVICEMODE_CONTINUOUS_RANGING:
@@ -1165,6 +1192,9 @@ VL53L0X_Error VL53L0X_GetDeviceMode(VL53L0X_DEV Dev,
 
 VL53L0X_Error VL53L0X_SetRangeFractionEnable(VL53L0X_DEV Dev,	uint8_t Enable)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 
 	LOG_FUNCTION_START("%d", (int)Enable);
@@ -1219,6 +1249,9 @@ VL53L0X_Error VL53L0X_GetHistogramMode(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetMeasurementTimingBudgetMicroSeconds(VL53L0X_DEV Dev,
 	uint32_t MeasurementTimingBudgetMicroSeconds)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -1272,6 +1305,9 @@ VL53L0X_Error VL53L0X_GetVcselPulsePeriod(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetSequenceStepEnable(VL53L0X_DEV Dev,
 		VL53L0X_SequenceStepId SequenceStepId, uint8_t SequenceStepEnabled)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	uint8_t current, config, mask;
 	uint32_t budget;
 	struct VL53L0X_range_timing timing;
@@ -1290,9 +1326,11 @@ VL53L0X_Error VL53L0X_SetSequenceStepEnable(VL53L0X_DEV Dev,
 	if (status != VL53L0X_ERROR_NONE)
 		return status;
 	config = SequenceStepEnabled == 1 ? current | mask : current & ~mask;
-	/* Turning off the final step leaves its timeout register untouched. */
-	if (config == current || (SequenceStepId == VL53L0X_SEQUENCESTEP_FINAL_RANGE &&
-			!(config & 0x80)))
+	/* A raw write may have re-enabled the final step without restoring
+	 * its cached timing. Honor an explicit enable even on a bit match. */
+	if ((config == current && (!(config & 0x80) ||
+			VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs))) ||
+			(SequenceStepId == VL53L0X_SEQUENCESTEP_FINAL_RANGE && !(config & 0x80)))
 		return apply_sequence(Dev, current, config, 0, NULL);
 
 	VL53L0X_GETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds, budget);
@@ -1435,6 +1473,9 @@ VL53L0X_Error VL53L0X_GetSequenceStepsInfo(VL53L0X_SequenceStepId SequenceStepId
 VL53L0X_Error VL53L0X_SetSequenceStepTimeout(VL53L0X_DEV Dev,
 	VL53L0X_SequenceStepId SequenceStepId, FixPoint1616_t TimeOutMilliSecs)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	uint32_t us = (uint32_t)(((uint64_t)TimeOutMilliSecs * 1000U + 0x8000U) >> 16);
 
 	return set_sequence_step_timeout(Dev, SequenceStepId, us);
@@ -1462,6 +1503,9 @@ VL53L0X_Error VL53L0X_GetSequenceStepTimeout(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetInterMeasurementPeriodMilliSeconds(VL53L0X_DEV Dev,
 	uint32_t InterMeasurementPeriodMilliSeconds)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status;
 	uint32_t ticks;
 
@@ -1509,6 +1553,9 @@ VL53L0X_Error VL53L0X_GetInterMeasurementPeriodMilliSeconds(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetXTalkCompensationEnable(VL53L0X_DEV Dev,
 	uint8_t XTalkCompensationEnable)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status;
 	LOG_FUNCTION_START("");
 
@@ -1537,6 +1584,9 @@ VL53L0X_Error VL53L0X_GetXTalkCompensationEnable(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetXTalkCompensationRateMegaCps(VL53L0X_DEV Dev,
 	FixPoint1616_t XTalkCompensationRateMegaCps)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t enabled;
 	LOG_FUNCTION_START("");
@@ -1591,6 +1641,9 @@ VL53L0X_Error VL53L0X_GetXTalkCompensationRateMegaCps(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetRefCalibration(VL53L0X_DEV Dev, uint8_t VhvSettings,
 	uint8_t PhaseCal)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -1657,6 +1710,9 @@ VL53L0X_Error VL53L0X_GetLimitCheckStatus(VL53L0X_DEV Dev, uint16_t LimitCheckId
 VL53L0X_Error VL53L0X_SetLimitCheckEnable(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 	uint8_t LimitCheckEnable)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error status = VL53L0X_ERROR_NONE;
 	FixPoint1616_t rate;
 	uint8_t mask;
@@ -1708,6 +1764,9 @@ VL53L0X_Error VL53L0X_GetLimitCheckEnable(VL53L0X_DEV Dev, uint16_t LimitCheckId
 VL53L0X_Error VL53L0X_SetLimitCheckValue(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 	FixPoint1616_t LimitCheckValue)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error status;
 	uint8_t enabled;
 	uint16_t raw;
@@ -1845,11 +1904,13 @@ VL53L0X_Error VL53L0X_GetLimitCheckCurrent(VL53L0X_DEV Dev, uint16_t LimitCheckI
 		Status = VL53L0X_ERROR_INVALID_PARAMS;
 	} else {
 		switch (LimitCheckId) {
-		case VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE:
-			/* Need to run a ranging to have the latest values */
-			*pLimitCheckCurrent = PALDevDataGet(Dev, SigmaEstimate);
-
+		case VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE: {
+			uint8_t enabled;
+			VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
+				LimitCheckId, enabled);
+			*pLimitCheckCurrent = enabled ? PALDevDataGet(Dev, SigmaEstimate) : 0;
 			break;
+		}
 
 		case VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE:
 			/* Need to run a ranging to have the latest values */
@@ -1936,6 +1997,11 @@ VL53L0X_Error VL53L0X_GetWrapAroundCheckEnable(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetDmaxCalParameters(VL53L0X_DEV Dev,
 	uint16_t RangeMilliMeter, FixPoint1616_t SignalRateRtnMegaCps)
 {
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	FixPoint1616_t SignalRateRtnMegaCpsTemp = 0;
 
@@ -1944,10 +2010,8 @@ VL53L0X_Error VL53L0X_SetDmaxCalParameters(VL53L0X_DEV Dev,
 	/* Check if one of input parameter is zero, in that case the
 	 * value are get from NVM */
 	if ((RangeMilliMeter == 0) || (SignalRateRtnMegaCps == 0)) {
-		/* NVM parameters */
-		/* Run VL53L0X_get_info_from_device wit option 4 to get
-		 * signal rate at 400 mm if the value have been already
-		 * get this function will return with no access to device */
+		/* Request only the 400 mm calibration group. The helper
+		 * checks the transport latch before using cached data. */
 		Status = VL53L0X_get_info_from_device(Dev, 4);
 		if (Status != VL53L0X_ERROR_NONE)
 			return Status;
@@ -1996,6 +2060,16 @@ static VL53L0X_Error ranging_status(VL53L0X_DEV Dev, uint8_t allow_running)
 		return VL53L0X_ERROR_CONTROL_INTERFACE;
 	if (state != VL53L0X_STATE_IDLE && !(allow_running && state == VL53L0X_STATE_RUNNING))
 		return VL53L0X_ERROR_INVALID_COMMAND;
+	/* An explicit sequence read can also reveal an external enable.
+	 * Re-read the live integration times before trusting that bit. */
+	if (state == VL53L0X_STATE_IDLE && (PALDevDataGet(Dev, SequenceConfig) & 0x80) &&
+			!VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs)) {
+		uint32_t actual;
+		VL53L0X_Error status = VL53L0X_GetMeasurementTimingBudgetMicroSeconds(
+			Dev, &actual);
+		if (status != VL53L0X_ERROR_NONE)
+			return status;
+	}
 	if (!(PALDevDataGet(Dev, SequenceConfig) & 0x80) ||
 			!VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs))
 		return VL53L0X_ERROR_INVALID_COMMAND;
@@ -2023,14 +2097,16 @@ VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev)
 		Status = VL53L0X_StartMeasurement(Dev);
 
 
-	if (Status == VL53L0X_ERROR_NONE)
+	if (Status == VL53L0X_ERROR_NONE) {
 		Status = VL53L0X_measurement_poll_for_completion(Dev);
-
-
-	/* Change PAL State in case of single ranging or single histogram */
-	if (Status == VL53L0X_ERROR_NONE
-		&& DeviceMode == VL53L0X_DEVICEMODE_SINGLE_RANGING)
-		PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
+		/* Only a completed measurement makes the single-shot result
+		 * readable. A failed shot still needs its error IRQ cleared. */
+		if (DeviceMode == VL53L0X_DEVICEMODE_SINGLE_RANGING &&
+				Status == VL53L0X_ERROR_NONE) {
+			PALDevDataSet(Dev, SingleShotDiscarded, 0);
+			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
+		}
+	}
 
 
 	LOG_FUNCTION_END(Status);
@@ -2184,6 +2260,8 @@ VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 
 		Byte = StartStopByte;
 		if (Status == VL53L0X_ERROR_NONE) {
+			PALDevDataSet(Dev, PalState, VL53L0X_STATE_RUNNING);
+			PALDevDataSet(Dev, SingleShotDiscarded, 1);
 			/* Wait until start bit has been cleared */
 			for (LoopNb = 0; LoopNb < VL53L0X_DEFAULT_MAX_LOOP; ++LoopNb) {
 				Status = VL53L0X_RdByte(Dev,
@@ -2274,26 +2352,23 @@ VL53L0X_Error VL53L0X_GetMeasurementDataReady(VL53L0X_DEV Dev,
 	uint32_t InterruptMask;
 	LOG_FUNCTION_START("");
 
+	*pMeasurementDataReady = 0;
 	InterruptConfig = VL53L0X_GETDEVICESPECIFICPARAMETER(Dev,
 		Pin0GpioFunctionality);
-
-	if (InterruptConfig ==
-		VL53L0X_REG_SYSTEM_INTERRUPT_GPIO_NEW_SAMPLE_READY) {
+	if (InterruptConfig == VL53L0X_REG_SYSTEM_INTERRUPT_GPIO_NEW_SAMPLE_READY) {
 		Status = VL53L0X_GetInterruptMaskStatus(Dev, &InterruptMask);
-		if (InterruptMask ==
-		VL53L0X_REG_SYSTEM_INTERRUPT_GPIO_NEW_SAMPLE_READY)
+		if (Status == VL53L0X_ERROR_NONE && InterruptMask ==
+				VL53L0X_REG_SYSTEM_INTERRUPT_GPIO_NEW_SAMPLE_READY)
 			*pMeasurementDataReady = 1;
-		else
-			*pMeasurementDataReady = 0;
 	} else {
+		/* GPIO off and threshold modes use the status bit for readiness.
+		 * The error interrupt remains authoritative in every mode. */
 		Status = VL53L0X_RdByte(Dev, VL53L0X_REG_RESULT_RANGE_STATUS,
 			&SysRangeStatusRegister);
-		if (Status == VL53L0X_ERROR_NONE) {
-			if (SysRangeStatusRegister & 0x01)
-				*pMeasurementDataReady = 1;
-			else
-				*pMeasurementDataReady = 0;
-		}
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = VL53L0X_GetInterruptMaskStatus(Dev, &InterruptMask);
+		if (Status == VL53L0X_ERROR_NONE && (SysRangeStatusRegister & 0x01))
+			*pMeasurementDataReady = 1;
 	}
 
 	LOG_FUNCTION_END(Status);
@@ -2353,6 +2428,18 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 	Status = ranging_status(Dev, 1);
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status;
+
+	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_IDLE &&
+			PALDevDataGet(Dev, SingleShotDiscarded))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+	if (single_pending(Dev)) {
+		uint8_t ready;
+		Status = VL53L0X_GetMeasurementDataReady(Dev, &ready);
+		if (Status != VL53L0X_ERROR_NONE)
+			return Status;
+		if (!ready)
+			return VL53L0X_ERROR_INVALID_COMMAND;
+	}
 
 	/* Read the 12-byte result block (0x14 through 0x1f) in one burst. */
 	Status = VL53L0X_ReadMulti(Dev, 0x14, localBuffer, sizeof localBuffer);
@@ -2462,6 +2549,9 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 			pRangingMeasurementData->RangeStatus;
 
 		PALDevDataSet(Dev, LastRangeMeasure, LastRangeDataBuffer);
+		PALDevDataSet(Dev, SingleShotDiscarded, 0);
+		if (single_pending(Dev))
+			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 	}
 
 	LOG_FUNCTION_END(Status);
@@ -2577,6 +2667,9 @@ VL53L0X_Error VL53L0X_SetGpioConfig(VL53L0X_DEV Dev, uint8_t Pin,
 	VL53L0X_DeviceModes DeviceMode, VL53L0X_GpioFunctionality Functionality,
 	VL53L0X_InterruptPolarity Polarity)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t data;
 
@@ -2743,6 +2836,9 @@ VL53L0X_Error VL53L0X_SetInterruptThresholds(VL53L0X_DEV Dev,
 	VL53L0X_DeviceModes DeviceMode, FixPoint1616_t ThresholdLow,
 	FixPoint1616_t ThresholdHigh)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint16_t Threshold16;
 	LOG_FUNCTION_START("");
@@ -2825,27 +2921,34 @@ VL53L0X_Error VL53L0X_GetStopCompletedStatus(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_ClearInterruptMask(VL53L0X_DEV Dev, uint32_t InterruptMask)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t LoopCount;
-	uint8_t Byte;
+	uint8_t LoopCount, Byte;
+	int pending = single_pending(Dev);
 	LOG_FUNCTION_START("");
 
-	/* clear bit 0 range interrupt, bit 1 error interrupt */
-	LoopCount = 0;
-	do {
-		Status = VL53L0X_WrByte(Dev,
-			VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0x01);
-		Status |= VL53L0X_WrByte(Dev,
-			VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0x00);
-		Status |= VL53L0X_RdByte(Dev,
-			VL53L0X_REG_RESULT_INTERRUPT_STATUS, &Byte);
-		LoopCount++;
-	} while (((Byte & 0x07) != 0x00)
-			&& (LoopCount < 3)
-			&& (Status == VL53L0X_ERROR_NONE));
+	/* A normal one-shot owns its ready indication until the data are
+	 * read. Only an error may be acknowledged in place of that read. */
+	if (pending) {
+		uint32_t interrupt;
+		Status = VL53L0X_GetInterruptMaskStatus(Dev, &interrupt);
+		if (Status == VL53L0X_ERROR_NONE)
+			return VL53L0X_ERROR_INVALID_COMMAND;
+		if (Status != VL53L0X_ERROR_RANGE_ERROR)
+			return Status;
+	}
 
-
-	if (Status == VL53L0X_ERROR_NONE && (Byte & 0x07) != 0)
+	for (LoopCount = 0; LoopCount < 3; ++LoopCount) {
+		/* Clear both range and error interrupts and verify both groups. */
+		Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0x03);
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0x00);
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = VL53L0X_RdByte(Dev, VL53L0X_REG_RESULT_INTERRUPT_STATUS, &Byte);
+		if (Status != VL53L0X_ERROR_NONE || !(Byte & 0x1f))
+			break;
 		Status = VL53L0X_ERROR_INTERRUPT_NOT_CLEARED;
+	}
+	if (Status == VL53L0X_ERROR_NONE && pending)
+		PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 
 	LOG_FUNCTION_END(Status);
 	return Status;
@@ -2886,6 +2989,9 @@ VL53L0X_Error VL53L0X_EnableInterruptMask(VL53L0X_DEV Dev, uint32_t InterruptMas
 VL53L0X_Error VL53L0X_SetSpadAmbientDamperThreshold(VL53L0X_DEV Dev,
 	uint16_t SpadAmbientDamperThreshold)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
@@ -2914,6 +3020,9 @@ VL53L0X_Error VL53L0X_GetSpadAmbientDamperThreshold(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetSpadAmbientDamperFactor(VL53L0X_DEV Dev,
 	uint16_t SpadAmbientDamperFactor)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t Byte;
 	LOG_FUNCTION_START("");
@@ -2953,6 +3062,9 @@ VL53L0X_Error VL53L0X_GetSpadAmbientDamperFactor(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_SetReferenceSpads(VL53L0X_DEV Dev, uint32_t count,
 	uint8_t isApertureSpads)
 {
+	if (single_pending(Dev))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 

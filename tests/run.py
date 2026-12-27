@@ -141,6 +141,13 @@ def firmware_tests(sanitize):
     mean = "-DWYF_FILTER_MODE=VL53L0X_FILTER_MEAN"
     median = "WYF_FILTER_MODE==VL53L0X_FILTER_MEDIAN"
     valid = [
+        ["-DWYF_FILTER_WINDOW=(~0U>>30)", "-DWYF_FILTER_MODE=(~0U>>30)",
+         "-DWYF_SAMPLE_GAP_MS=~0U/0x1000000U"],
+        ["-DWYF_FILTER_WINDOW=(UINT32_MAX>>30)", "-DWYF_SAMPLE_GAP_MS=255"],
+        ["-DWYF_FILTER_WINDOW=((UINT32_MAX>>30)&5U)"],
+        ["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=(5000000ULL*1000U)/5000000U"],
+        ["-DWYF_MODE=WYF_XTALK", saved, "-DWYF_XTALK_MM=(5000000ULL*1000U)/5000000U"],
+        ["-DWYF_SAMPLE_GAP_MS=(5000000ULL*1000U)/2000U"],
         [], dual, ["-DWYF_MODE=WYF_OFFSET"],
         ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved],
         ["-DWYF_MODE=WYF_RANGE|0", "-DWYF_FILTER_WINDOW=4|1", "-DWYF_EMA_PERMILLE=248|2",
@@ -179,6 +186,21 @@ def firmware_tests(sanitize):
         (["-DWYF_SAMPLE_GAP_MS=(5000000U*1000U)/1000U"], "WYF_SAMPLE_GAP_MS_out_of_range"),
         (["-DWYF_SAMPLE_GAP_MS=4294967295U+101U"], "WYF_SAMPLE_GAP_MS_out_of_range"),
     ]
+    # The wide quotient looks like ~0U >> 30 but comes from overflow.
+    invalid.append((["-DWYF_FILTER_WINDOW=((4000000000U*65536U*65536U)-1000000000U)/1000000000U"],
+                    "WYF_FILTER_WINDOW_out_of_range_wide"))
+    invalid.append((["-DWYF_FILTER_WINDOW=((~0U>>30)&5U)"], "WYF_FILTER_WINDOW_out_of_range_wide"))
+    # After division both results can satisfy their own range checks.
+    # Require the preprocessor and application to agree on the actual value.
+    for macro, divisor, extra in [
+        ("WYF_FILTER_MODE", 1250000000, []), ("WYF_FILTER_WINDOW", 500000000, []),
+        ("WYF_EMA_PERMILLE", 5000000, []), ("WYF_KALMAN_Q_MM2", 5000000, []),
+        ("WYF_KALMAN_R_MM2", 5000000, []), ("WYF_SAMPLE_GAP_MS", 2000, []),
+        ("WYF_OFFSET_MM", 5000000, ["-DWYF_MODE=WYF_OFFSET"]),
+        ("WYF_XTALK_MM", 5000000, ["-DWYF_MODE=WYF_XTALK", saved])
+    ]:
+        invalid.append(([f"-D{macro}=(5000000U*1000U)/{divisor}U", *extra],
+                        macro + "_out_of_range_wide"))
     # UINT32 arithmetic wraps to legal values before a final widening cast.
     # Require the wide check to run in every configuration that consumes them.
     for macro, value, extra in [

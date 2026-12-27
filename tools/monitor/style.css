@@ -186,6 +186,13 @@ select,
   border-radius: 12px;
 }
 
+#calibration[data-warning] {
+  color: #ffca76;
+  background: #2a2424;
+  border-color: #765236;
+  border-left-color: currentColor;
+}
+
 #calibration strong {
   font-size: 16px;
 }
@@ -194,6 +201,10 @@ select,
   margin-top: 3px;
   font-size: 14px;
   color: #c7e9e9;
+}
+
+#calibration[data-warning] p {
+  color: #f2dcc2;
 }
 
 #note[data-state=calibration] {

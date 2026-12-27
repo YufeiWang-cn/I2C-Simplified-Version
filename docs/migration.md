@@ -1,18 +1,28 @@
 # 工程迁移
 
+## 从 v2.0.8 升级到 v2.0.9
+
+[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置相同时可以继续使用 v2.0.8 的比特流、XSA 和 BSP，无需重新打包 IP。
+
+1. 备份每颗模块的 `WYF_PROFILE`、`WYF_SECOND_PROFILE` 和本机配置。导出 CSV，另存校准参数。
+2. 更新 [ST 核心](../third_party/vl53l0x/core)、[测距库](../software/lib/vl53l0x)和[应用](../software/apps/ranging)。在 Vitis 中将新增的 [board_value.h](../software/apps/ranging/board_value.h) 与 [board_config.h](../software/apps/ranging/board_config.h) 放在同一目录，合并基地址、模式、标靶和滤波设置。清理并重编库与 ELF，复位传感器再运行。
+3. 数值宏需要能由预处理器计算。优先使用显式 32 位掩码，例如 `UINT32_MAX >> 30`。GCC 下保留简单全一掩码用法，如 32 位 unsigned int 的 `~0U >> 30` 可得到 3。其他编译器、组合位运算或用该值作为条件时，请直接写 `UINT32_MAX`，例如 `(UINT32_MAX >> 30) & 5U`。乘法前先加宽，例如 `(5000000ULL*1000U)/5000000U`。若窄位回绕与宽位值不一致，编译会报告 `out_of_range_wide`。检查不能保证发现所有中间溢出。
+4. 直接使用 ST 接口时，[单次测量等待读回](calibration.md#校准异常与测距恢复)期间，修改周期、启动校准或重复发起单次测量会返回 −30。参考 SPAD 管理失败后须复位并重新初始化。停用 Sigma 时查询值为 0。
+5. 替换整个 [tools/monitor](../tools/monitor)，确认页眉显示 `v2.0.9`。出现[标靶冲突提示](figures/monitor-conflict.png)时，参数栏保留的是上一次结果，当前标靶应重新校准。串口格式与 CSV 列不变。
+
+以下小节保留历史升级步骤。各节所列修订号对应当时的版本。跨版本升级请同时检查中间版本涉及的 RTL、驱动与目录变化。
+
 ## 从 v2.0.7 升级到 v2.0.8
 
-[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置相同时，可沿用 v2.0.7 的比特流、XSA 和 BSP。版本寄存器仍返回 `0x00020000`。
+[IP 封装](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/179dd9a0a32f372ac367a597a24e232844957aff/hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置相同时，可沿用 v2.0.7 的比特流、XSA 和 BSP。版本寄存器仍返回 `0x00020000`。
 
 | 已有工程 | 需要更新的内容 |
 | --- | --- |
-| 测距与校准 | 备份 `WYF_PROFILE` 与 `WYF_SECOND_PROFILE`。更新 [ST 核心](../third_party/vl53l0x/core)、[测距库](../software/lib/vl53l0x)和[应用](../software/apps/ranging)，合并本机配置，清理并重编库与 ELF。复位传感器再运行 |
-| 自定义编译参数 | [数值宏](../software/apps/ranging/board_config.h)需使用预处理器能识别的整数表达式。将强制类型转换、`sizeof` 和自定义枚举换成等效的整数常量。五种项目滤波枚举可继续使用。乘法前用 `ULL` 加宽大数 |
-| 直接调用 ST API | 关闭 `FINAL_RANGE` 后查询该步超时返回 −4，普通测距返回 `VL53L0X_ERROR_INVALID_COMMAND`。相位校准失败也会暂停普通测距，见[异常恢复](calibration.md#校准异常与测距恢复)。使用 `RANGE_IGNORE_THRESHOLD` 时，当前值改为每个 SPAD 的信号，调用方无需再除以 SPAD 数 |
-| JTAG 自检 | 刷新 IP 目录并重新加载[脚本](../hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。独占并复位主机后再运行。自检增加了第 8 个图案，异常时请先排障，再装载可信 TX 数据 |
-| PC 监视器 | 导出 CSV 并另存校准参数。整体替换 [tools/monitor](../tools/monitor)，确认页眉显示 `v2.0.8`。查看[参数保留位置](figures/monitor-profile.png)，CSV 列定义不变 |
-
-以下小节保留历史升级步骤。各节所列修订号对应当时的版本。跨版本升级请同时检查中间版本涉及的 RTL、驱动与目录变化。
+| 测距与校准 | 备份 `WYF_PROFILE` 与 `WYF_SECOND_PROFILE`。更新 [ST 核心](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/179dd9a0a32f372ac367a597a24e232844957aff/third_party/vl53l0x/core)、[测距库](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/179dd9a0a32f372ac367a597a24e232844957aff/software/lib/vl53l0x)和[应用](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/179dd9a0a32f372ac367a597a24e232844957aff/software/apps/ranging)，合并本机配置，清理并重编库与 ELF。复位传感器再运行 |
+| 自定义编译参数 | [数值宏](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/179dd9a0a32f372ac367a597a24e232844957aff/software/apps/ranging/board_config.h)需使用预处理器能识别的整数表达式。将强制类型转换、`sizeof` 和自定义枚举换成等效的整数常量。五种项目滤波枚举可继续使用。乘法前用 `ULL` 加宽大数 |
+| 直接调用 ST API | 关闭 `FINAL_RANGE` 后查询该步超时返回 −4，普通测距返回 `VL53L0X_ERROR_INVALID_COMMAND`。相位校准失败也会暂停普通测距，见[异常恢复](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/179dd9a0a32f372ac367a597a24e232844957aff/docs/calibration.md#校准异常与测距恢复)。使用 `RANGE_IGNORE_THRESHOLD` 时，当前值改为每个 SPAD 的信号，调用方无需再除以 SPAD 数 |
+| JTAG 自检 | 刷新 IP 目录并重新加载[脚本](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/179dd9a0a32f372ac367a597a24e232844957aff/hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。独占并复位主机后再运行。自检增加了第 8 个图案，异常时请先排障，再装载可信 TX 数据 |
+| PC 监视器 | 导出 CSV 并另存校准参数。整体替换 [tools/monitor](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/179dd9a0a32f372ac367a597a24e232844957aff/tools/monitor)，确认页眉显示 `v2.0.8`。查看[参数保留位置](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/179dd9a0a32f372ac367a597a24e232844957aff/docs/figures/monitor-profile.png)，CSV 列定义不变 |
 
 ## 从 v2.0.6 升级到 v2.0.7
 

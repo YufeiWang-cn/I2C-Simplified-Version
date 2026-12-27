@@ -531,6 +531,65 @@ async function testCalibrationSwitch(page) {
     assert(await page.isHidden("#calibration"));
 }
 
+async function testCalibrationMismatch(page) {
+    const white = "White target at 100 mm. Keep still.\r\n";
+    const grey = "Grey target at 600 mm. Keep still.\r\n";
+    const offset = "#define WYF_PROFILE { 7, 0, 500, 0 }\r\n";
+    const xtalk = "#define WYF_PROFILE { 7, 0, 500, 1093 }\r\n";
+    const warning = "#calibration[data-warning]";
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, grey + xtalk, "#profile-line", xtalk.trim());
+    await page.click("#freeze");
+
+    // A lost digit can leave a well-formed offset result during XTalk.
+    await page.evaluate(text => window.emitChunk(text), grey + offset + offset);
+    await page.waitForSelector(warning);
+    assert.match(await page.textContent(warning), /校准参数与标靶不符.*灰靶.*大于 0/s);
+    assert.equal(await page.textContent("#profile-line"), xtalk.trim());
+    assert.equal(await page.textContent("#raw"), "—");
+    assert(await page.isDisabled("#save"));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+
+    // A new prompt supersedes the earlier one. A matching result resolves
+    // the warning, but a conflicting result must never replace the last one.
+    await receive(page, white + xtalk, "#calibration-detail",
+                  "白靶偏移校准的串扰率应为 0。未更新校准参数，请核对串口记录并重新校准。");
+    assert(await page.isVisible(warning));
+    await receive(page, offset, "#profile-line", offset.trim());
+    assert.equal(await page.textContent("#calibration-title"), "校准完成");
+    assert.equal(await page.getAttribute("#calibration", "data-warning"), null);
+    await page.evaluate(text => window.emitChunk(text), white + xtalk);
+    await page.waitForSelector(warning);
+    assert.equal(await page.textContent("#profile-line"), offset.trim());
+    await receive(page, grey, "#calibration-title", "灰靶串扰校准中");
+    await receive(page, xtalk, "#profile-line", xtalk.trim());
+    assert(await page.isDisabled("#save"));
+
+    // Even a lone sampling header ends the previous calibration context.
+    await page.evaluate(text => window.emitChunk(text), grey + offset);
+    await page.waitForSelector(warning);
+    await page.evaluate(() => window.emitChunk("sensor,raw_mm,filtered_mm\r\n"));
+    await page.waitForSelector("#calibration", {state:"hidden"});
+    await receive(page, offset, "#profile-line", offset.trim());
+    assert.equal(await page.textContent("#calibration-title"), "校准完成");
+
+    // Clearing the log preserves a live target check, reconnecting ends it.
+    await receive(page, white, "#calibration-title", "白靶偏移校准中");
+    await page.click("#reset");
+    await page.evaluate(text => window.emitChunk(text), xtalk);
+    await page.waitForSelector(warning);
+    assert.equal(await page.textContent("#profile-line"), "");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, xtalk, "#profile-line", xtalk.trim());
+    assert(await page.isHidden(warning));
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
 async function testFirmwareTrace(page, filename) {
     await page.selectOption("#channel", "0");
     const trace = fs.readFileSync(filename, "ascii");
@@ -584,9 +643,10 @@ async function main() {
         await testStartupFaults(page);
         await testRestartChannels(page);
         await testCalibrationSwitch(page);
+        await testCalibrationMismatch(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, target mismatch, reconnect");
     } finally {
         await browser.close();
     }

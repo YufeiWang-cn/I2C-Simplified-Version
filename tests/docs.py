@@ -120,7 +120,8 @@ def check_revisions(version, history):
     assert current.splitlines()[0].endswith(version)
     assert f"`coreRevision` 为 {revision}" in current
     for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3"), ("v2.0.4", "4"),
-                          ("v2.0.5", "5"), ("v2.0.6", "6"), ("v2.0.7", "7")):
+                          ("v2.0.5", "5"), ("v2.0.6", "6"), ("v2.0.7", "7"),
+                          ("v2.0.8", "8")):
         section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
         assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
         ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
@@ -163,7 +164,8 @@ def main():
     for asset in (Path("docs/figures/core.svg"), MONITOR / "index.html"):
         assert version + "<" in read(asset), asset
     for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty",
-                 "monitor-startup", "monitor-mixed", "monitor-calibration", "monitor-profile"):
+                 "monitor-startup", "monitor-mixed", "monitor-calibration", "monitor-profile",
+                 "monitor-conflict"):
         path = Path(f"docs/figures/{name}.png")
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
         for doc in (zh, en, gallery):
@@ -173,8 +175,24 @@ def main():
         assert "figures/timing-budget.svg" in doc
         assert "figures/vcsel.svg" in doc
         assert "figures/phase-recovery.svg" in doc
+        assert "figures/sigma-xtalk.svg" in doc
+        assert "figures/monitor-conflict.png" in doc
         assert "figures/monitor-profile.png" in doc
         assert "figures/monitor-calibration.png" in doc
+    # Check that the values printed in the diagram agree with the
+    # actual regression case, including the direction of the decision.
+    chart = read("docs/figures/sigma-xtalk.svg")
+    case = re.search(r"\{13, 20, 12, 124, (\d+), (\d+), (\d+)\}",
+                     read("tests/firmware/test_limits.c"))
+    assert case
+    distance, before, after = map(int, case.groups())
+    for number in (distance - 1, distance, before, after, 18 << 16):
+        assert f">{number:,}<" in chart or f"{number:,} mm" in chart or f"（原始值 {number:,}）" in chart
+    assert min(before, after) > (18 << 16) and "983,000" in chart
+    for guide in (zh, en, read("docs/migration.md")):
+        for header in ("board_config.h", "board_value.h"):
+            assert f"software/apps/ranging/{header}" in guide
+            assert (RANGING / header).is_file()
     uart = "sensor,raw_mm,filtered_mm"
     for doc in (zh, en, read(RANGING / "main.c"), read("docs/figures/serial.svg")):
         assert uart in doc

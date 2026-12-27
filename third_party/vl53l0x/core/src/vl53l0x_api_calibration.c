@@ -547,6 +547,9 @@ VL53L0X_Error enable_ref_spads(VL53L0X_DEV Dev,
 }
 
 
+static VL53L0X_Error restore_ref_sequence(VL53L0X_DEV Dev, uint8_t sequence,
+	VL53L0X_Error result);
+
 VL53L0X_Error perform_ref_signal_measurement(VL53L0X_DEV Dev,
 		uint16_t *refSignalRate)
 {
@@ -583,15 +586,9 @@ VL53L0X_Error perform_ref_signal_measurement(VL53L0X_DEV Dev,
 	if (status == VL53L0X_ERROR_NONE)
 		status = VL53L0X_WrByte(Dev, 0xFF, 0x00);
 
-	if (status == VL53L0X_ERROR_NONE) {
-		/* restore the previous Sequence Config */
-		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
-				SequenceConfig);
-		if (status == VL53L0X_ERROR_NONE)
-			PALDevDataSet(Dev, SequenceConfig, SequenceConfig);
-	}
-
-	return status;
+	/* A failed one-shot may leave the temporary 0xc0 sequence active.
+	 * Preserve the first failure if stopping or clearing also fails. */
+	return restore_ref_sequence(Dev, SequenceConfig, status);
 }
 
 VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
@@ -864,6 +861,11 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 			ReferenceSpadCount, (uint8_t)(*refSpadCount));
 		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev,
 			ReferenceSpadType, *isApertureSpads);
+	} else {
+		/* Even a restored sequence may have a partial SPAD map. A
+		 * successful phase calibration cannot reconstruct that map. */
+		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, RefSpadsInitialised, 0);
+		PALDevDataSet(Dev, PalState, VL53L0X_STATE_UNKNOWN);
 	}
 
 	return Status;
