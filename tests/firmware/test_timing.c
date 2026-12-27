@@ -369,6 +369,159 @@ static void test_standby(void)
     assert(VL53L0X_Sample(&ctx, &reading) == 0);
 }
 
+static void continuous_frame(uint16_t mm)
+{
+    /* The model does not generate continuous samples. Preserve the seeded
+     * return signal, ambient rate and effective SPAD count. */
+    REG(0x1e) = mm >> 8;
+    REG(0x1f) = mm & 0xff;
+    REG(0x14) = (11 << 3) | 1;
+    REG(0x13) = 4;
+}
+
+static void test_stop_history(void)
+{
+    const int busy = VL53L0X_ERROR_INVALID_COMMAND;
+    const VL53L0X_DeviceModes modes[] = {
+        VL53L0X_DEVICEMODE_CONTINUOUS_RANGING,
+        VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING
+    };
+    for (unsigned mode = 0; mode < 2; ++mode)
+    for (unsigned gpio = 0; gpio <= 4; ++gpio)
+    for (unsigned cancel = 0; cancel < 2; ++cancel) {
+        VL53L0X_RangingMeasurementData_t result = {0};
+        uint8_t ready;
+        boot();
+        assert(!VL53L0X_SetGpioConfig(DEV, 0, 0, gpio, VL53L0X_INTERRUPTPOLARITY_LOW));
+        sensor.distance_mm = 180;
+        assert(!VL53L0X_StartMeasurement(DEV));
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && ready);
+        if (cancel) {
+            assert(!VL53L0X_StopMeasurement(DEV));
+            assert(!REG(0x13) && !(REG(0x14) & 1));
+        } else {
+            assert(!VL53L0X_GetRangingMeasurementData(DEV, &result));
+            assert(result.RangeMilliMeter == 180 && !result.RangeStatus);
+            /* Leave the prior ready IRQ latched to test start-time cleanup. */
+        }
+        assert(!VL53L0X_SetInterMeasurementPeriodMilliSeconds(DEV, 100));
+        assert(!VL53L0X_SetDeviceMode(DEV, modes[mode]));
+        assert(!VL53L0X_StartMeasurement(DEV));
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+        result.RangeMilliMeter = 73;
+        unsigned bursts = sensor.result_bursts;
+        assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+        assert(result.RangeMilliMeter == 73 && sensor.result_bursts == bursts);
+
+        continuous_frame(550);
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && ready);
+        assert(!VL53L0X_StopMeasurement(DEV) && DATA.PalState == VL53L0X_STATE_IDLE);
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && ready);
+        assert(!VL53L0X_GetRangingMeasurementData(DEV, &result));
+        assert(result.RangeMilliMeter == 550 && !result.RangeStatus);
+        assert(!VL53L0X_ClearInterruptMask(DEV, 0));
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+        result.RangeMilliMeter = 73;
+        assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+        assert(result.RangeMilliMeter == 73 && sensor.result_bursts == bursts + 1);
+    }
+}
+
+static void test_stop_faults(void)
+{
+    const int busy = VL53L0X_ERROR_INVALID_COMMAND;
+    const int stuck = VL53L0X_ERROR_INTERRUPT_NOT_CLEARED;
+    VL53L0X_RangingMeasurementData_t result = {0};
+    uint8_t ready;
+
+    boot();
+    sensor.range_error = 1;
+    assert(!VL53L0X_StartMeasurement(DEV));
+    assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+    assert(VL53L0X_GetMeasurementDataReady(DEV, &ready) == VL53L0X_ERROR_RANGE_ERROR);
+    sensor.stuck_irq = 1;
+    unsigned clears = sensor.clears;
+    assert(VL53L0X_ClearInterruptMask(DEV, 0) == stuck);
+    assert(VL53L0X_StopMeasurement(DEV) == stuck && REG(0x13) == 0x0c);
+    assert(sensor.clears == clears + 6 && DATA.PalState == VL53L0X_STATE_RUNNING);
+    assert(VL53L0X_StartMeasurement(DEV) == busy);
+    assert(VL53L0X_SetDeviceMode(DEV, VL53L0X_DEVICEMODE_CONTINUOUS_RANGING) == busy);
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+    sensor.stuck_irq = sensor.range_error = 0;
+    assert(!VL53L0X_StopMeasurement(DEV) && !REG(0x13));
+    assert(DATA.PalState == VL53L0X_STATE_IDLE);
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+
+    /* A stop timeout cannot be bypassed by clearing a latched IRQ. */
+    assert(!VL53L0X_StartMeasurement(DEV));
+    sensor.regs[1][4] = 1;
+    assert(VL53L0X_StopMeasurement(DEV) == VL53L0X_ERROR_TIME_OUT);
+    assert(DATA.PalState == VL53L0X_STATE_RUNNING && !sensor.page);
+    assert(VL53L0X_ClearInterruptMask(DEV, 0) == busy);
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+    assert(VL53L0X_StartMeasurement(DEV) == busy);
+    sensor.regs[1][4] = 0;
+    assert(!VL53L0X_StopMeasurement(DEV));
+
+    /* Without a new-data IRQ only the range-status bit may be set. */
+    assert(!VL53L0X_SetGpioConfig(DEV, 0, 0, 0, VL53L0X_INTERRUPTPOLARITY_LOW));
+    assert(!VL53L0X_StartMeasurement(DEV));
+    assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+    REG(0x13) = 0;
+    sensor.stuck_irq = 1;
+    assert(VL53L0X_StopMeasurement(DEV) == stuck && (REG(0x14) & 1));
+    assert(VL53L0X_ClearInterruptMask(DEV, 0) == stuck);
+    assert(VL53L0X_StartMeasurement(DEV) == busy);
+    sensor.stuck_irq = 0;
+    assert(!VL53L0X_ClearInterruptMask(DEV, 0));
+    assert(DATA.PalState == VL53L0X_STATE_IDLE);
+
+    assert(!VL53L0X_SetDeviceMode(DEV, VL53L0X_DEVICEMODE_CONTINUOUS_RANGING));
+    REG(0x13) = 0x10;
+    sensor.stuck_irq = 1;
+    assert(VL53L0X_StartMeasurement(DEV) == stuck);
+    assert(DATA.PalState == VL53L0X_STATE_IDLE && REG(0) == 0);
+    sensor.stuck_irq = 0;
+    assert(!VL53L0X_StartMeasurement(DEV));
+    REG(0x13) = 0x08;
+    sensor.stuck_irq = 1;
+    assert(VL53L0X_StopMeasurement(DEV) == stuck);
+    assert(DATA.PalState == VL53L0X_STATE_RUNNING && REG(0x13) == 8);
+    assert(VL53L0X_StartMeasurement(DEV) == busy);
+    sensor.stuck_irq = 0;
+    assert(!VL53L0X_StopMeasurement(DEV));
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == busy);
+}
+
+static void test_stop_io(void)
+{
+    /* Count a successful cancellation, then fail each stop transaction
+     * including the final ready-bit verification in GPIO-off mode. */
+    const int io_error = VL53L0X_ERROR_CONTROL_INTERFACE;
+    unsigned count = 0;
+    for (unsigned fail = 0; fail <= count; ++fail) {
+        VL53L0X_RangingMeasurementData_t result = {0};
+        boot();
+        assert(!VL53L0X_SetGpioConfig(DEV, 0, 0, 0, VL53L0X_INTERRUPTPOLARITY_LOW));
+        assert(!VL53L0X_StartMeasurement(DEV));
+        unsigned before = transactions();
+        if (!fail) {
+            assert(!VL53L0X_StopMeasurement(DEV));
+            count = transactions() - before;
+            assert(count > 0);
+            continue;
+        }
+        sensor.fail_at = before + fail;
+        assert(VL53L0X_StopMeasurement(DEV) == io_error);
+        assert(DATA.PalState == VL53L0X_STATE_RUNNING && DEV->io_error == I2C_WYF_NACK);
+        assert(VL53L0X_StartMeasurement(DEV) == io_error);
+        assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == io_error);
+        assert(transactions() == sensor.fail_at);
+    }
+    printf("PASS: %u single-shot cancellation NACKs\n", count);
+}
+
 static void test_continuous_modes(void)
 {
     const VL53L0X_DeviceModes modes[] = {
@@ -387,6 +540,7 @@ static void test_continuous_modes(void)
         assert(VL53L0X_StartMeasurement(DEV) == 0 && DATA.PalState == VL53L0X_STATE_RUNNING);
         reject_calibration();
         assert(DATA.PalState == VL53L0X_STATE_RUNNING);
+        continuous_frame(reading.raw_mm);
         assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == 0);
         assert(result.RangeMilliMeter == reading.raw_mm);
         assert(VL53L0X_StopMeasurement(DEV) == 0 && DATA.PalState == VL53L0X_STATE_IDLE);
@@ -697,6 +851,9 @@ int main(void)
     test_phase_recovery();
     test_reference_recovery();
     test_continuous_modes();
+    test_stop_history();
+    test_stop_faults();
+    test_stop_io();
     test_standby();
     test_cleanup_io();
     test_inactive_final();
@@ -706,6 +863,7 @@ int main(void)
     test_gpio_errors();
     test_single_pending();
     test_single_irq_recovery();
+    puts("PASS: 20 single-to-continuous transitions, stop timeout and stuck IRQs");
     puts("PASS: single-shot IRQ recovery, unread result protection and stuck error bits");
     puts("PASS: external final enable, SPAD failures, all GPIO modes and pending single shots");
     puts("PASS: 24 calibration retries, 5 cleanup NACKs and inactive final step");

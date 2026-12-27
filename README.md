@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.9
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.10
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.9 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.9)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.10 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.10)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,19 +36,19 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-### v2.0.9 更新要点
+### v2.0.10 更新要点
 
-在手动调用 ST 接口时，参考 SPAD 管理失败会阻止后续采样，未读出的单次测量也受到保护。开启串扰补偿后，脉宽计算使用 64 位中间值，避免距离增加时 Sigma 因溢出而骤降。串口监视器会核对标靶类型，遇到矛盾结果时保留上一次可信参数。
+**取消单次测量后，下一帧从哪里开始？** 驱动会等待停止完成，再清除并核对中断。切换连续测距后，只有新数据就绪才能读出距离。错误位无法清除时，驱动拒绝重启。
 
-[查看 Sigma 边界对照](docs/figures/sigma-xtalk.svg) · [查看校准冲突提示](docs/figures/monitor-conflict.png) · [查看回归数据](docs/verification.md#阶段一--错误回归)
+这一版还检查参考 SPAD 写回和测距时序，防止配置成功后才发现不能采样。串口监视器可以识别复位后接在残行上的标靶提示，并区分[标靶冲突](docs/figures/monitor-conflict.png)与[参数无效](docs/figures/monitor-invalid.png)。
 
-| 使用方式 | 从 `v2.0.8` 升级 |
+| 使用方式 | 从 `v2.0.9` 升级 |
 | --- | --- |
 | 测距与校准 | 备份每颗传感器的配置，更新 [ST 核心](third_party/vl53l0x/core)、[测距库](software/lib/vl53l0x)和[应用](software/apps/ranging)。合并基地址、滤波和校准配置，清理并重编库与 ELF，复位传感器再运行 |
 | 自定义编译参数 | 将 [board_value.h](software/apps/ranging/board_value.h) 与 [board_config.h](software/apps/ranging/board_config.h) 一起导入。保留本机设置，检查大数乘法的操作数宽度 |
-| 串口监视器 | 导出 CSV 并另存校准参数，替换整个 [tools/monitor](tools/monitor) 后刷新。串口格式和 CSV 列定义不变 |
+| 串口监视器 | 导出 CSV 并另存校准参数，替换整个 [tools/monitor](tools/monitor) 后刷新。校准程序启动时先输出换行。采样行、参数行和 CSV 列定义不变 |
 
-**硬件配置相同时可以沿用 v2.0.8 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号仍为 `8`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
+**硬件配置相同时可以沿用 v2.0.9 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号仍为 `8`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -341,7 +341,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 - **启动失败**　双路 AXI 基地址重复或滤波配置非法会让测距程序退出。即使日志折叠，页面也会[显示停止原因](docs/figures/monitor-startup.png)，并隐藏两路旧读数。[同一次启动有两处故障](docs/figures/monitor-mixed.png)时，顶部显示停机原因，选中 0 路仍能在图下看到该路读型号 ID 失败的错误码。
 - **切换单双路**　保留串口连接时，让监视器收到新一轮初始化消息和采样表头。未参与本轮的通道会清除旧读数和告警，保留历史。每路收到新的有效样本后才显示距离。如果下载时丢失了启动消息，先导出记录，断开并重连串口后再启动程序。
 - **切换到校准**　收到白靶、灰靶提示或有效参数时，监视器会[隐藏两路旧距离](docs/figures/monitor-calibration.png)，保留历史。即使错过首行，收到 `offset target` 或 `xtalk target` 失败消息也会结束两路旧采样。重新测距后曲线从新样本开始。
-- **保存校准参数**　展开“连接说明与最近的设备消息”，复制[最近一次有效参数](docs/figures/monitor-profile.png)整行。它独立于最近 10 条日志，CSV 不包含该行。再次校准、清空或切换数据来源前请先另存。收到标靶提示后，白靶结果的串扰率须为 0，灰靶须为 8–524287（Q16.16 原始值）。[参数与标靶冲突](docs/figures/monitor-conflict.png)时会告警并保留上次有效值。没有提示时仍可接收独立参数行，请自行核对物理模块和校准来源。
+- **保存校准参数**　展开“连接说明与最近的设备消息”，复制[最近一次有效参数](docs/figures/monitor-profile.png)整行。它独立于最近 10 条日志，CSV 不包含该行。再次校准、清空或切换数据来源前请先另存。收到标靶提示后，白靶结果的串扰率须为 0，灰靶须为 8–524287（Q16.16 原始值）。[参数与标靶冲突](docs/figures/monitor-conflict.png)或[参数行无效](docs/figures/monitor-invalid.png)时会告警并保留上次有效值。没有提示时仍可接收独立参数行，请自行核对物理模块和校准来源。
 - **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。串口仍连接时，清空记录会保留尚未解除的故障提示。
 - **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
 
@@ -432,6 +432,10 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **为什么 33 ms 的预算会读回 32.908 ms？** 芯片把超时编码为整数时钟数。驱动用解码后的时长判断样本质量，快照则尽量保留可恢复的原始请求。下图中，两种请求得到相同编码，因此这个临界样本都会被滤除。图中数值来自[寄存器模型](tests/firmware/test_sensor.c)。
 
 ![33000 和 32908 微秒请求都编码成 0x028A，最终测距 15329 微秒，样本均超过 Sigma 阈值](docs/figures/timing-budget.svg)
+
+**恢复最终测距**　使用 ST 接口时，若关闭最终步后又关闭预测距，原有的超时编码可能不再适用。建议显式启用最终步，让驱动按保留的预算重新计算。下图来自[时序回归](tests/firmware/test_parameters.c)，包含 151 组预算。处理错误码与恢复方式见[校准与故障恢复](docs/calibration.md#校准异常与测距恢复)。
+
+![外部恢复最终步时，读取开关后有 29 组预算被拦截，显式启用后 151 组均可采样和恢复参数](docs/figures/final-restore.svg)
 
 **自定义激光脉冲周期**　下图比较两个独立的 33 ms 配置。左侧可以切换周期并重新进行相位校准，右侧无法给最终测距留下有效时钟，保留原配置。若写入中途发生通信故障，请复位并重新初始化传感器。详见[时序与限值设置](docs/calibration.md#自定义测距时序与信号限值)。
 

@@ -121,7 +121,7 @@ def check_revisions(version, history):
     assert f"`coreRevision` 为 {revision}" in current
     for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3"), ("v2.0.4", "4"),
                           ("v2.0.5", "5"), ("v2.0.6", "6"), ("v2.0.7", "7"),
-                          ("v2.0.8", "8")):
+                          ("v2.0.8", "8"), ("v2.0.9", "8")):
         section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
         assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
         ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
@@ -165,7 +165,7 @@ def main():
         assert version + "<" in read(asset), asset
     for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty",
                  "monitor-startup", "monitor-mixed", "monitor-calibration", "monitor-profile",
-                 "monitor-conflict"):
+                 "monitor-conflict", "monitor-invalid"):
         path = Path(f"docs/figures/{name}.png")
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
         for doc in (zh, en, gallery):
@@ -176,9 +176,25 @@ def main():
         assert "figures/vcsel.svg" in doc
         assert "figures/phase-recovery.svg" in doc
         assert "figures/sigma-xtalk.svg" in doc
+        assert "figures/final-restore.svg" in doc
+        assert "figures/monitor-invalid.png" in doc
         assert "figures/monitor-conflict.png" in doc
         assert "figures/monitor-profile.png" in doc
         assert "figures/monitor-calibration.png" in doc
+    # The chart reports the PRE-off budget sweep from the firmware test.
+    timing = read("tests/firmware/test_parameters.c")
+    chart = read("docs/figures/final-restore.svg")
+    scan = re.search(r"us = (\d+); us <= (\d+); us \+= (\d+)", timing)
+    assert scan
+    lo, hi, step = map(int, scan.groups())
+    total = len(range(lo, hi + 1, step))
+    blocked = int(re.search(r"assert\(rejected == (\d+)\)", timing).group(1))
+    for label in (f"{total} 组均可采样", f"{blocked} 组拦截", f"{total - blocked} 组可采样",
+                  f"{lo:,}–{hi:,} µs", f"步长 {step} µs", f"{lo:,}–{lo + (blocked - 1) * step:,} µs"):
+        assert label in chart, label
+    assert "8–524287" in read(MONITOR / "index.html")
+    assert "8–524287" in read(MONITOR / "monitor.js")
+
     # Check that the values printed in the diagram agree with the
     # actual regression case, including the direction of the decision.
     chart = read("docs/figures/sigma-xtalk.svg")

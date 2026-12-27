@@ -531,6 +531,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
  * The snapshot also preserves a requested timing budget if it still
  * encodes to the observed final timeout for the current sequence.
  * With final ranging disabled, the snapshot retains a restorable budget.
+ * A non-restorable live timeout returns VL53L0X_ERROR_INVALID_PARAMS.
+ * On failure no part of the output snapshot is changed.
  * MSRC and pre-range use separate enable bits and a shared threshold.
  * HistogramMode and XTalkCompensationRangeMilliMeter are unsupported
  * and always read back as disabled and zero respectively.
@@ -707,6 +709,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetMeasurementTimingBudgetMicroSeconds(
  * Returns the timing budget derived from the programmed clock counts.
  * Quantization can put this value below the minimum accepted request.
  * Use VL53L0X_GetDeviceParameters to capture settings for restoration.
+ * Invalid live timing returns VL53L0X_ERROR_INVALID_PARAMS and blocks
+ * sampling until a valid configuration is restored.
  *
  * @note This function Access to the device
  *
@@ -826,6 +830,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSequenceStepEnables(VL53L0X_DEV Dev,
  * budget must cover all active steps and be at least 20000 us. Other
  * step changes preserve the requested total budget. Read back the
  * timeout to see the duration after hardware quantization.
+ * The decoded pre-range and final durations together must round to
+ * at least one millisecond for Sigma estimation.
  *
  * @note This function Accesses the device
  *
@@ -1464,11 +1470,15 @@ VL53L0X_API VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev);
 /**
  * @brief Stop device measurement
  *
- * @details Will set the device in standby mode at end of current measurement\n
- *          Not necessary in single mode as device shall return automatically
- *          in standby mode at end of measurement.
- *          This function will change the VL53L0X_State from VL53L0X_STATE_RUNNING
- *          to VL53L0X_STATE_IDLE.
+ * @details Wait for an active measurement to stop. Cancel an outstanding
+ * single shot and verify that its interrupt is cleared. A normal final
+ * continuous frame remains readable until acknowledged or a new run starts.
+ * On a stop timeout or a stuck interrupt, the state remains RUNNING. Do not
+ * start a new measurement until recovery succeeds. Reset and reinitialize
+ * the device if stopping or interrupt cleanup fails.
+ *
+ * @return VL53L0X_ERROR_TIME_OUT   Stop completion timed out
+ * @return VL53L0X_ERROR_INTERRUPT_NOT_CLEARED   Interrupt still asserted
  *
  * @note This function Access to the device
  *
@@ -1535,6 +1545,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementRefSignal(VL53L0X_DEV Dev,
  * @brief Retrieve the measurements from device for a given setup
  *
  * @par Function Description
+ * A pending single shot or continuous frame must be ready. A cancelled
+ * result or a continuous frame already cleared returns INVALID_COMMAND.
  * Check RangeStatus before using the returned distance. With software
  * crosstalk compensation a nonpositive residual signal or a result outside
  * the 16-bit range field is a signal failure (RangeStatus 2). Existing
@@ -1789,8 +1801,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetInterruptThresholds(VL53L0X_DEV Dev,
  * @brief Return device stop completion status
  *
  * @par Function Description
- * Returns stop completiob status.
- * User shall call this function after a stop command
+ * A zero status means that the stop completed. StopMeasurement already
+ * polls this function for active acquisitions.
  *
  * @note This function Access to the device
  *
@@ -1809,7 +1821,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetStopCompletedStatus(VL53L0X_DEV Dev,
  * @par Function Description
  * Clear and verify both range and error interrupts. During a single
  * shot this may discard an error, never a normal unread measurement.
- * A failed clear leaves the pending shot locked until recovery.
+ * A failed clear leaves the pending shot locked until recovery. After
+ * an explicit cancellation, retrying cleanup may discard its ready bit.
  *
  * @note This function Access to the device
  *
@@ -1969,10 +1982,14 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformRefSpadManagement(VL53L0X_DEV Dev,
  * @note This function Access to the device
  *
  * @param   Dev                          Device Handle
- * @param   refSpadCount                 Number of ref spads.
+ * @param   refSpadCount                 Saved count, 3..12 non-aperture or
+ *                                       3..32 aperture, while IDLE.
  * @param   isApertureSpads              Defines if spads are of type
  *                                       aperture or non-aperture.
  *                                       1:=aperture, 0:=Non-Aperture
+ * @return  VL53L0X_ERROR_INVALID_PARAMS Invalid count or group. No writes.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND Device is not idle.
+ * @note    Reset and reinitialize if programming or readback fails.
  * @return  VL53L0X_ERROR_NONE            Success
  * @return  VL53L0X_ERROR_REF_SPAD_INIT   Error in the in the reference
  *                                       spad configuration.

@@ -32,6 +32,7 @@
 
 #ifndef __KERNEL__
 #include <stdlib.h>
+#include <string.h>
 #endif
 
 #define LOG_FUNCTION_START(fmt, ...) \
@@ -472,80 +473,52 @@ VL53L0X_Error get_ref_spad_map(VL53L0X_DEV Dev, uint8_t *refSpadArray)
 	return status;
 }
 
-VL53L0X_Error enable_ref_spads(VL53L0X_DEV Dev,
-				uint8_t apertureSpads,
-				uint8_t goodSpadArray[],
-				uint8_t spadArray[],
-				uint32_t size,
-				uint32_t start,
-				uint32_t offset,
-				uint32_t spadCount,
-				uint32_t *lastSpad)
+/* Build a complete candidate from the factory good-SPAD map before
+ * programming anything. Only bits 0..11 and 12..43 belong to the two
+ * groups. The upper nibble of the last byte is reserved. */
+static VL53L0X_Error select_ref_spads(VL53L0X_DEV Dev, uint8_t aperture,
+		uint32_t count, uint8_t *map, uint32_t *next)
 {
-	VL53L0X_Error status = VL53L0X_ERROR_NONE;
-	uint32_t index;
-	uint32_t i;
-	int32_t nextGoodSpad = offset;
-	uint32_t currentSpad;
-	uint8_t checkSpadArray[6];
+	uint32_t i = aperture ? 12U : 0U;
+	uint32_t end = aperture ? REF_SPAD_COUNT : 12U;
 
-	/*
-	 * This function takes in a spad array which may or may not have SPADS
-	 * already enabled and appends from a given offset a requested number
-	 * of new SPAD enables. The 'good spad map' is applied to
-	 * determine the next SPADs to enable.
-	 *
-	 * This function applies to only aperture or only non-aperture spads.
-	 * Checks are performed to ensure this.
-	 */
+	if (aperture > 1 || !count || count > end - i)
+		return VL53L0X_ERROR_REF_SPAD_INIT;
 
-	currentSpad = offset;
-	for (index = 0; index < spadCount; index++) {
-		get_next_good_spad(goodSpadArray, size, currentSpad,
-			&nextGoodSpad);
-
-		if (nextGoodSpad == -1) {
-			status = VL53L0X_ERROR_REF_SPAD_INIT;
-			break;
+	memset(map, 0, VL53L0X_REF_SPAD_BUFFER_SIZE);
+	for (; i < end && count; ++i) {
+		uint8_t bit = (uint8_t)(1U << (i % 8U));
+		if (Dev->Data.SpadData.RefGoodSpadMap[i / 8U] & bit) {
+			map[i / 8U] |= bit;
+			--count;
 		}
-
-		/* Confirm that the next good SPAD is non-aperture */
-		if (is_aperture(start + nextGoodSpad) != apertureSpads) {
-			/* if we can't get the required number of good aperture
-			 * spads from the current quadrant then this is an error
-			 */
-			status = VL53L0X_ERROR_REF_SPAD_INIT;
-			break;
-		}
-		currentSpad = (uint32_t)nextGoodSpad;
-		enable_spad_bit(spadArray, size, currentSpad);
-		currentSpad++;
 	}
-	*lastSpad = currentSpad;
+	if (count)
+		return VL53L0X_ERROR_REF_SPAD_INIT;
+	if (next)
+		*next = i;
+	return VL53L0X_ERROR_NONE;
+}
+
+static VL53L0X_Error program_ref_spads(VL53L0X_DEV Dev, uint8_t *map)
+{
+	uint8_t actual[VL53L0X_REF_SPAD_BUFFER_SIZE];
+	VL53L0X_Error status = set_ref_spad_map(Dev, map);
 
 	if (status == VL53L0X_ERROR_NONE)
-		status = set_ref_spad_map(Dev, spadArray);
-
-
-	if (status == VL53L0X_ERROR_NONE) {
-		status = get_ref_spad_map(Dev, checkSpadArray);
-		if (status != VL53L0X_ERROR_NONE)
-			return status;
-
-		i = 0;
-
-		/* Compare spad maps. If not equal report error. */
-		while (i < size) {
-			if (spadArray[i] != checkSpadArray[i]) {
-				status = VL53L0X_ERROR_REF_SPAD_INIT;
-				break;
-			}
-			i++;
-		}
-	}
+		status = get_ref_spad_map(Dev, actual);
+	if (status == VL53L0X_ERROR_NONE && memcmp(actual, map, sizeof(actual)))
+		return VL53L0X_ERROR_REF_SPAD_INIT;
 	return status;
 }
 
+static void invalidate_ref_spads(VL53L0X_DEV Dev)
+{
+	/* A partial write or failed verification makes both the live map
+	 * and the old cache untrustworthy until reset and initialization. */
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, RefSpadsInitialised, 0);
+	PALDevDataSet(Dev, PalState, VL53L0X_STATE_UNKNOWN);
+}
 
 static VL53L0X_Error restore_ref_sequence(VL53L0X_DEV Dev, uint8_t sequence,
 	VL53L0X_Error result);
@@ -599,14 +572,11 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 	uint8_t lastSpadArray[6];
 	uint8_t startSelect = REF_SPAD_START;
 	uint32_t minimumSpadCount = 3;
-	uint32_t maxSpadCount = REF_SPAD_COUNT;
 	uint32_t currentSpadIndex = 0;
-	uint32_t lastSpadIndex = 0;
 	int32_t nextGoodSpad = 0;
 	uint16_t targetRefRate = 0x0A00; /* 20 MCPS in 9:7 format */
 	uint16_t peakSignalRateRef = 0;
 	uint32_t needAptSpads = 0;
-	uint32_t index = 0;
 	uint32_t spadArraySize = 6;
 	uint32_t signalRateDiff = 0;
 	uint32_t lastSignalRateDiff = 0;
@@ -616,42 +586,9 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 	uint32_t refSpadCount_int = 0;
 	uint8_t	 isApertureSpads_int = 0;
 
-	/*
-	 * The reference SPAD initialization procedure determines the minimum
-	 * amount of reference spads to be enables to achieve a target reference
-	 * signal rate and should be performed once during initialization.
-	 *
-	 * Either aperture or non-aperture spads are applied but never both.
-	 * Firstly non-aperture spads are set, begining with 5 spads, and
-	 * increased one spad at a time until the closest measurement to the
-	 * target rate is achieved.
-	 *
-	 * If the target rate is exceeded when 5 non-aperture spads are enabled,
-	 * initialization is performed instead with aperture spads.
-	 *
-	 * When setting spads, a 'Good Spad Map' is applied.
-	 *
-	 * This procedure operates within a SPAD window of interest of a maximum
-	 * 44 spads.
-	 * The start point is currently fixed to 180, which lies towards the end
-	 * of the non-aperture quadrant and runs in to the adjacent aperture
-	 * quadrant.
-	 */
-
-
+	/* Start with three non-aperture SPADs. If their reference signal
+	 * is too high, restart with the aperture group instead. */
 	targetRefRate = PALDevDataGet(Dev, targetRefRate);
-
-	/*
-	 * Initialize Spad arrays.
-	 * Currently the good spad map is initialised to 'All good'.
-	 * This is a short term implementation. The good spad map will be
-	 * provided as an input.
-	 * Note that there are 6 bytes. Only the first 44 bits will be used to
-	 * represent spads.
-	 */
-	for (index = 0; index < spadArraySize; index++)
-		Dev->Data.SpadData.RefSpadEnables[index] = 0;
-
 
 	Status = VL53L0X_WrByte(Dev, 0xFF, 0x01);
 
@@ -682,55 +619,24 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 			&PhaseCal, 0);
 
 	if (Status == VL53L0X_ERROR_NONE) {
-		/* Enable Minimum NON-APERTURE Spads */
-		currentSpadIndex = 0;
-		lastSpadIndex = currentSpadIndex;
-		needAptSpads = 0;
-		Status = enable_ref_spads(Dev,
-					needAptSpads,
-					Dev->Data.SpadData.RefGoodSpadMap,
-					Dev->Data.SpadData.RefSpadEnables,
-					spadArraySize,
-					startSelect,
-					currentSpadIndex,
-					minimumSpadCount,
-					&lastSpadIndex);
+		Status = select_ref_spads(Dev, 0, minimumSpadCount,
+				Dev->Data.SpadData.RefSpadEnables, &currentSpadIndex);
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = program_ref_spads(Dev, Dev->Data.SpadData.RefSpadEnables);
 	}
 
 	if (Status == VL53L0X_ERROR_NONE) {
-		currentSpadIndex = lastSpadIndex;
-
 		Status = perform_ref_signal_measurement(Dev,
 			&peakSignalRateRef);
 		if ((Status == VL53L0X_ERROR_NONE) &&
 			(peakSignalRateRef > targetRefRate)) {
-			/* Signal rate measurement too high,
-			 * switch to APERTURE SPADs */
-
-			for (index = 0; index < spadArraySize; index++)
-				Dev->Data.SpadData.RefSpadEnables[index] = 0;
-
-
-			/* Increment to the first APERTURE spad */
-			while ((is_aperture(startSelect + currentSpadIndex)
-				== 0) && (currentSpadIndex < maxSpadCount)) {
-				currentSpadIndex++;
-			}
-
 			needAptSpads = 1;
-
-			Status = enable_ref_spads(Dev,
-					needAptSpads,
-					Dev->Data.SpadData.RefGoodSpadMap,
-					Dev->Data.SpadData.RefSpadEnables,
-					spadArraySize,
-					startSelect,
-					currentSpadIndex,
-					minimumSpadCount,
-					&lastSpadIndex);
+			Status = select_ref_spads(Dev, 1, minimumSpadCount,
+					Dev->Data.SpadData.RefSpadEnables, &currentSpadIndex);
+			if (Status == VL53L0X_ERROR_NONE)
+				Status = program_ref_spads(Dev, Dev->Data.SpadData.RefSpadEnables);
 
 			if (Status == VL53L0X_ERROR_NONE) {
-				currentSpadIndex = lastSpadIndex;
 				Status = perform_ref_signal_measurement(Dev,
 						&peakSignalRateRef);
 
@@ -862,10 +768,7 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev,
 			ReferenceSpadType, *isApertureSpads);
 	} else {
-		/* Even a restored sequence may have a partial SPAD map. A
-		 * successful phase calibration cannot reconstruct that map. */
-		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, RefSpadsInitialised, 0);
-		PALDevDataSet(Dev, PalState, VL53L0X_STATE_UNKNOWN);
+		invalidate_ref_spads(Dev);
 	}
 
 	return Status;
@@ -874,20 +777,11 @@ VL53L0X_Error VL53L0X_perform_ref_spad_management(VL53L0X_DEV Dev,
 VL53L0X_Error VL53L0X_set_reference_spads(VL53L0X_DEV Dev,
 				 uint32_t count, uint8_t isApertureSpads)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint32_t currentSpadIndex = 0;
-	uint8_t startSelect = REF_SPAD_START;
-	uint32_t spadArraySize = 6;
-	uint32_t maxSpadCount = REF_SPAD_COUNT;
-	uint32_t lastSpadIndex;
-	uint32_t index;
-
-	/*
-	 * This function applies a requested number of reference spads, either
-	 * aperture or
-	 * non-aperture, as requested.
-	 * The good spad map will be applied.
-	 */
+	uint8_t candidate[VL53L0X_REF_SPAD_BUFFER_SIZE];
+	VL53L0X_Error Status = select_ref_spads(Dev, isApertureSpads, count,
+			candidate, NULL);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	Status = VL53L0X_WrByte(Dev, 0xFF, 0x01);
 
@@ -905,31 +799,14 @@ VL53L0X_Error VL53L0X_set_reference_spads(VL53L0X_DEV Dev,
 	if (Status == VL53L0X_ERROR_NONE)
 		Status = VL53L0X_WrByte(Dev,
 			VL53L0X_REG_GLOBAL_CONFIG_REF_EN_START_SELECT,
-			startSelect);
-	if (Status != VL53L0X_ERROR_NONE)
-		return Status;
+			REF_SPAD_START);
+	if (Status == VL53L0X_ERROR_NONE)
+		Status = program_ref_spads(Dev, candidate);
 
-	for (index = 0; index < spadArraySize; index++)
-		Dev->Data.SpadData.RefSpadEnables[index] = 0;
-
-	if (isApertureSpads) {
-		/* Increment to the first APERTURE spad */
-		while ((is_aperture(startSelect + currentSpadIndex) == 0) &&
-			  (currentSpadIndex < maxSpadCount)) {
-			currentSpadIndex++;
-		}
-	}
-	Status = enable_ref_spads(Dev,
-				isApertureSpads,
-				Dev->Data.SpadData.RefGoodSpadMap,
-				Dev->Data.SpadData.RefSpadEnables,
-				spadArraySize,
-				startSelect,
-				currentSpadIndex,
-				count,
-				&lastSpadIndex);
-
-	if (Status == VL53L0X_ERROR_NONE) {
+	if (Status != VL53L0X_ERROR_NONE) {
+		invalidate_ref_spads(Dev);
+	} else {
+		memcpy(Dev->Data.SpadData.RefSpadEnables, candidate, sizeof(candidate));
 		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, RefSpadsInitialised, 1);
 		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev,
 			ReferenceSpadCount, (uint8_t)(count));

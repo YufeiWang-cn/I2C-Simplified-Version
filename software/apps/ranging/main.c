@@ -107,7 +107,11 @@ int main(void)
 {
     static VL53L0X_Context ctx;
     VL53L0X_Profile result;
-    int rc = VL53L0X_Open(&ctx, I2C_WYF_BASEADDR, PRIMARY_PROFILE);
+    int rc;
+    /* A reset may have interrupted a UART line from the previous program.
+     * Start both the target prompt and any early failure on a fresh line. */
+    xil_printf("\r\n");
+    rc = VL53L0X_Open(&ctx, I2C_WYF_BASEADDR, PRIMARY_PROFILE);
     if (rc != I2C_WYF_OK)
         return report_failure(0, &ctx, rc);
 #if (WYF_MODE) == WYF_OFFSET

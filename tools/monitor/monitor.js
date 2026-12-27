@@ -103,11 +103,12 @@ function beginCalibration() {
 function showCalibration(status, line) {
     beginCalibration();
     calibration = status;
-    $("calibration").toggleAttribute("data-warning", !!status.mismatch);
-    if (status.mismatch) {
-        $("calibration-title").textContent = "校准参数与标靶不符";
+    const warning = status.mismatch || status.invalid;
+    $("calibration").toggleAttribute("data-warning", !!warning);
+    if (warning) {
+        $("calibration-title").textContent = status.invalid ? "校准参数无效" : "校准参数与标靶不符";
         const rule = status.kind === "offset"
-            ? "白靶偏移校准的串扰率应为 0。" : "灰靶串扰校准的串扰率应大于 0。";
+            ? "白靶偏移校准的串扰率应为 0。" : "灰靶串扰率的 Q16.16 原始值应为 8–524287。";
         $("calibration-detail").textContent = rule + "未更新校准参数，请核对串口记录并重新校准。";
         return;
     }

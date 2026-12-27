@@ -679,8 +679,16 @@ static void test_budget_snapshot(void)
     }
     /* A shorter external setting has no equivalent legal request. */
     sensor.regs[0][0x72] = 0xd4;
-    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == 0);
-    assert(snapshot.MeasurementTimingBudgetMicroSeconds < 19981);
+    snapshot.MeasurementTimingBudgetMicroSeconds = 123;
+    assert(VL53L0X_GetDeviceParameters(&ctx.dev, &snapshot) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(snapshot.MeasurementTimingBudgetMicroSeconds == 123);
+    assert(ctx.dev.Data.CurrentParameters.MeasurementTimingBudgetMicroSeconds == 20000);
+    assert(!ctx.dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs);
+    unsigned starts = sensor.starts;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_NOT_READY && ctx.ready);
+    assert(sensor.starts == starts);
+    assert(VL53L0X_SetWrapAroundCheckEnable(&ctx.dev, 1) == 0);
+    assert(word(0x71) == 0x00d5);
 }
 
 static void test_quantized_sequence(void)
@@ -972,6 +980,86 @@ static void test_spad_map(void)
         assert(sensor.reads == reads);
         assert(count == maps[i].count && aperture == maps[i].aperture);
     }
+}
+
+static void test_restore_spads(void)
+{
+    VL53L0X_Context ctx;
+    VL53L0X_Profile original = {7, 0, 0, 0};
+    VL53L0X_Reading reading = {123, 456};
+    VL53L0X_DEV dev = &ctx.dev;
+    uint8_t before[6], aperture;
+    uint32_t count;
+    static const struct { uint32_t count; uint8_t aperture; } bad[] = {
+        {0, 0}, {0, 1}, {1, 0}, {2, 1}, {13, 0}, {33, 1}, {UINT32_MAX, 0}, {7, 2}
+    };
+
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &original) == 0);
+    unsigned io = sensor.reads + sensor.writes;
+    memcpy(before, &sensor.regs[0][0xb0], sizeof before);
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i)
+        assert(VL53L0X_SetReferenceSpads(dev, bad[i].count, bad[i].aperture) ==
+               VL53L0X_ERROR_INVALID_PARAMS);
+
+    /* A sparse good map may not contain enough SPADs of the requested type.
+     * Even with the reserved high bits set it has only 31 aperture SPADs. */
+    dev->Data.SpadData.RefGoodSpadMap[5] = 0xf7;
+    assert(VL53L0X_SetReferenceSpads(dev, 32, 1) == VL53L0X_ERROR_REF_SPAD_INIT);
+    assert(VL53L0X_GetReferenceSpads(dev, &count, &aperture) == 0);
+    assert(count == 7 && aperture == 0 && dev->Data.PalState == VL53L0X_STATE_IDLE);
+    assert(sensor.reads + sensor.writes == io);
+    assert(!memcmp(before, &sensor.regs[0][0xb0], sizeof before));
+    assert(!memcmp(before, dev->Data.SpadData.RefSpadEnables, sizeof before));
+
+    dev->Data.SpadData.RefGoodSpadMap[5] = 0xff;
+    for (unsigned group = 0; group < 2; ++group) {
+        for (unsigned n = 3; n <= (group ? 32U : 12U); ++n) {
+            assert(VL53L0X_SetReferenceSpads(dev, n, group) == 0);
+            assert(VL53L0X_GetReferenceSpads(dev, &count, &aperture) == 0);
+            assert(count == n && aperture == group);
+            for (unsigned i = 0; i < 48; ++i) {
+                unsigned start = group ? 12 : 0;
+                unsigned bit = (sensor.regs[0][0xb0 + i / 8] >> (i % 8)) & 1;
+                assert(bit == (i >= start && i < start + n));
+            }
+        }
+    }
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+
+    /* Fault each programming transfer, then each byte of the verification
+     * read. An untrusted map must not be re-cached by a getter. */
+    for (unsigned fault = 1; fault <= 13; ++fault) {
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &original) == 0);
+        io = sensor.reads + sensor.writes;
+        if (fault <= 7) {
+            sensor.fail_at = io + fault;
+            assert(VL53L0X_SetReferenceSpads(dev, 8, 0) == VL53L0X_ERROR_CONTROL_INTERFACE);
+            assert(dev->io_error == I2C_WYF_NACK && sensor.reads + sensor.writes == io + fault);
+        } else {
+            sensor.corrupt_reg = 0xb0 + fault - 8;
+            sensor.corrupt_value = 1;
+            assert(VL53L0X_SetReferenceSpads(dev, 8, 0) == VL53L0X_ERROR_REF_SPAD_INIT);
+            assert(sensor.regs[0][0xb0] == 0xff && sensor.reads + sensor.writes == io + 7);
+            sensor.corrupt_reg = 0;
+        }
+        assert(dev->Data.PalState == VL53L0X_STATE_UNKNOWN);
+        io = sensor.reads + sensor.writes;
+        count = aperture = 99;
+        int blocked = fault <= 7 ? VL53L0X_ERROR_CONTROL_INTERFACE : VL53L0X_ERROR_INVALID_COMMAND;
+        assert(VL53L0X_GetReferenceSpads(dev, &count, &aperture) == blocked);
+        assert(count == 99 && aperture == 99 && !dev->Data.DeviceSpecificParameters.RefSpadsInitialised);
+        assert(VL53L0X_SetReferenceSpads(dev, 7, 0) == blocked);
+        assert(VL53L0X_StartMeasurement(dev) == blocked);
+        assert(VL53L0X_Sample(&ctx, &reading) ==
+               (fault <= 7 ? I2C_WYF_NACK : VL53L0X_NOT_READY));
+        assert(sensor.reads + sensor.writes == io);
+    }
+    sensor_reset();
+    assert(VL53L0X_Open(&ctx, BASE, &original) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    puts("PASS: 40 manual SPAD maps, preflight, 7 I/O faults and 6 readback mismatches");
 }
 
 static void test_invalid_timing(void)
@@ -1349,6 +1437,7 @@ int main(void)
     test_calibration_quality();
     test_reference_and_poll_limits();
     test_spad_map();
+    test_restore_spads();
     test_invalid_timing();
     test_sigma();
     test_recovery();

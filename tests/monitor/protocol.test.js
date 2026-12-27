@@ -27,10 +27,35 @@ for (const [target, good, conflict] of [[white, offset, xtalk], [grey, xtalk, of
     assert.deepEqual(complete, {kind:"complete"});
     assert.deepEqual(calibrationStatus(conflict, complete), {kind:"complete"});
     assert.deepEqual(calibrationStatus(conflict, null), {kind:"complete"});
-    assert.equal(calibrationStatus("#define WYF_PROFILE { 7, 0, 500, 7 }", target), null);
+    for (const rate of ["1", "7", "524288", "08", "-1", "1234567"]) {
+        const damaged = "#define WYF_PROFILE { 7, 0, 500, " + rate + " }";
+        const invalid = calibrationStatus(damaged, target);
+        assert.deepEqual(invalid, {...target, invalid:true});
+        assert.deepEqual(calibrationStatus(conflict, invalid), warning);
+        assert.deepEqual(calibrationStatus(good, invalid), complete);
+        assert.equal(calibrationStatus(damaged, complete), null);
+    }
 }
 assert.deepEqual(calibrationStatus("Grey target at 600 mm. Keep still.", white), grey);
 assert.deepEqual(calibrationStatus("White target at 100 mm. Keep still.", grey), white);
+
+// A restart can splice a target onto a truncated profile or measurement.
+// Recognize old firmware prefixes only when the new prompt is complete.
+const whitePrompt = "White target at 100 mm. Keep still.";
+const greyPrompt = "Grey target at 600 mm. Keep still.";
+const saved = "#define WYF_PROFILE { 7, 0, -500, 1093 }\r";
+for (let end = "#define ".length; end <= saved.length; ++end)
+    assert.deepEqual(calibrationStatus(saved.slice(0, end) + whitePrompt, grey), white);
+const sample = "1,200,201\r";
+for (let end = 2; end <= sample.length; ++end)
+    assert.deepEqual(calibrationStatus(sample.slice(0, end) + greyPrompt, white), grey);
+for (const prefix of ["garbage", "x1,20", "2,20", "1,65536", "1,,20", "0,1,1,", "#define OTHER "])
+    assert.equal(calibrationStatus(prefix + whitePrompt, grey), null);
+assert.deepEqual(calibrationStatus("#define WYF_PROFILE { noise " + whitePrompt, grey),
+                 {...grey, invalid:true});
+for (const text of ["1,20" + greyPrompt.slice(0, -1), "1,20" + greyPrompt + "x",
+                    "1,20" + xtalk, "#define WYF_PRO" + offset])
+    assert.equal(calibrationStatus(text, grey), null);
 
 const rows = [];
 const feed = lineStream(line => rows.push(parseFrame(line)));
@@ -167,4 +192,4 @@ testEvents();
 testRetention();
 testRunBoundary();
 testProgramStop();
-console.log("PASS: serial framing, partial reset, event CSV, recovery, retention and legacy samples");
+console.log("PASS: serial framing, calibration restarts, invalid profiles, event CSV, recovery and retention");

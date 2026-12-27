@@ -69,16 +69,20 @@ def ranging_tests(cc, objects):
 
     header = BUILD / "saved_profile.h"
 
-    def save_profile(output, expected):
-        lines = output.splitlines()
-        if not lines or lines[-1] != expected:
+    def save_profile(output, prompt, expected):
+        # A board reset can interrupt a UART line. Check the leading separator
+        # as well as the complete prompt and the profile used for the next boot.
+        if output != b"\r\n" + prompt + b"\r\n" + expected + b"\r\n":
             raise RuntimeError(f"Unexpected calibration: {output!r}")
-        header.write_bytes(lines[-1] + b"\n")
+        header.write_bytes(output.splitlines()[-1] + b"\n")
 
     save_profile(run_app("app_offset", "-DWYF_MODE=WYF_OFFSET"),
+                 b"White target at 100 mm. Keep still.",
                  b"#define WYF_PROFILE { 7, 0, 500, 0 }")
     save_profile(run_app("app_xtalk", "-include", header, "-DWYF_MODE=WYF_XTALK",
-                         "-DWYF_XTALK_MM=600"), b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
+                         "-DWYF_XTALK_MM=600"),
+                 b"Grey target at 600 mm. Keep still.",
+                 b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
     dual = ["-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U"]
     # Match the two terminal messages handled by the serial monitor.
     duplicate = run_app("app_duplicate", "-DTEST_DUPLICATE_BASE",

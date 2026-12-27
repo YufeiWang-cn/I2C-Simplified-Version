@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="688" viewBox="0 0 1200 688" role="img" aria-labelledby="title description">
+<title id="title">重新启用最终测距，原来的时序还能用吗？</title>
+<desc id="description">寄存器模型先关闭最终测距和预测距，然后从外部恢复最终步。151 组预算中，读取开关后有 29 组被拦截、122 组可恢复。显式启用最终步重新计算时长，151 组都可测量并恢复参数。</desc>
+<style>
+text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#173655}
+.title{font-size:34px;font-weight:700}.small{font-size:18px;fill:#48627d}.head{font-size:23px;font-weight:700}
+.num{font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:23px;font-weight:700}
+.green{fill:#066f68}.red{fill:#a83d13}.white{fill:#fff;font-weight:700}
+</style>
+<rect width="1200" height="688" rx="22" fill="#f3f7fc"/>
+<text x="44" y="58" class="title">恢复最终测距时，原来的时序还能用吗？</text>
+<text x="1156" y="56" text-anchor="end" class="small">VL53L0X　/　寄存器模型</text>
+<text x="44" y="102">先关闭最终步和预测距，再从外部只打开最终步。原超时编码包含的预测距时长已经改变。</text>
+<rect x="44" y="131" width="1112" height="264" rx="16" fill="#fff" stroke="#cbdcf1" stroke-width="2"/>
+<text x="72" y="176" class="head">151 组预算逐点验证</text>
+<text x="1128" y="174" text-anchor="end" class="small">原请求 20,000–35,000 µs　/　步长 100 µs</text>
+<text x="72" y="237" font-weight="700">读取开关后采样</text>
+<rect x="296" y="200" width="832" height="56" rx="8" fill="#0b7872"/>
+<path d="M304 200H456V256H304Q296 256 296 248V208Q296 200 304 200Z" fill="#b44922"/>
+<path d="M456 200V256" stroke="white" stroke-width="3"/>
+<text x="376" y="236" text-anchor="middle" class="white">29 组拦截</text>
+<text x="792" y="236" text-anchor="middle" class="white">122 组可采样并恢复快照</text>
+<text x="72" y="316" font-weight="700">显式启用最终步</text>
+<rect x="296" y="279" width="832" height="56" rx="8" fill="#0b7872"/>
+<text x="712" y="315" text-anchor="middle" class="white">151 组均可采样并恢复快照</text>
+<text x="72" y="371" class="small">被拦截的 29 组原请求为 20,000–22,800 µs。此范围取决于测量序列和周期，不是通用的预算下限。</text>
+<text x="44" y="447" class="head">以 20,000 µs 为例</text>
+<rect x="44" y="470" width="544" height="148" rx="14" fill="#fff0e8"/>
+<rect x="612" y="470" width="544" height="148" rx="14" fill="#def5f0"/>
+<text x="70" y="509" class="red" font-weight="700">保留旧编码</text>
+<text x="560" y="509" text-anchor="end" class="num red">0x00D5</text>
+<text x="70" y="555" class="head">推算总时长 17,018 µs</text>
+<text x="70" y="593" class="small">无法恢复合法预算，启动次数为 0。采样返回 −14。</text>
+<text x="638" y="509" class="green" font-weight="700">按原预算重新计算</text>
+<text x="1128" y="509" text-anchor="end" class="num green">0x0191</text>
+<text x="638" y="555" class="head">快照保留 20,000 µs</text>
+<text x="638" y="593" class="small">最终步时长 11,096 µs。采样成功，快照可原样恢复。</text>
+<text x="44" y="659" class="small">保留预测距时，同一编码 0x00D5 读回 19,981 µs，仍能对应 20,000 µs 的合法请求。</text>
+</svg>

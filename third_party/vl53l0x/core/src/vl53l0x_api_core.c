@@ -624,32 +624,6 @@ static VL53L0X_Error read_range_timing(VL53L0X_DEV Dev, uint8_t pre_on,
 	return status;
 }
 
-static VL53L0X_Error encode_final_timeout(VL53L0X_DEV Dev, uint32_t us,
-		const struct VL53L0X_range_timing *t, uint16_t *encoded)
-{
-	uint32_t clocks = VL53L0X_calc_timeout_mclks(Dev, us, t->final_period);
-
-	if (!clocks || clocks > (uint32_t)UINT16_MAX - t->pre_clocks)
-		return VL53L0X_ERROR_INVALID_PARAMS;
-	*encoded = VL53L0X_encode_timeout(clocks + t->pre_clocks);
-	/* The mantissa can discard the entire final step. Check the same
-	 * strict inequality that will be required on the next read. */
-	if (VL53L0X_decode_timeout(*encoded) <= t->pre_clocks)
-		return VL53L0X_ERROR_INVALID_PARAMS;
-	return VL53L0X_ERROR_NONE;
-}
-
-static VL53L0X_Error read_final_clocks(VL53L0X_DEV Dev,
-		const struct VL53L0X_range_timing *t, uint16_t *total)
-{
-	VL53L0X_Error status = read_timeout_mclks(Dev,
-		VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI, total);
-
-	if (status == VL53L0X_ERROR_NONE && *total <= t->pre_clocks)
-		return VL53L0X_ERROR_INVALID_PARAMS;
-	return status;
-}
-
 static uint32_t pre_timeout_us(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t)
 {
 	return t->pre_period ? VL53L0X_calc_timeout_us(Dev, t->pre_clocks,
@@ -660,6 +634,44 @@ static uint32_t final_timeout_us(VL53L0X_DEV Dev, const struct VL53L0X_range_tim
 		uint16_t total)
 {
 	return VL53L0X_calc_timeout_us(Dev, total - t->pre_clocks, t->final_period);
+}
+
+/* Sigma rounds the combined integration time to whole milliseconds.
+ * Check the decoded clocks before accepting a request or a live timing. */
+static uint32_t integration_ms(uint32_t pre_us, uint32_t final_us)
+{
+	return ((uint64_t)pre_us + final_us + 500U) / 1000U;
+}
+
+static int valid_final_timing(VL53L0X_DEV Dev, const struct VL53L0X_range_timing *t,
+		uint16_t total)
+{
+	return total > t->pre_clocks &&
+		integration_ms(pre_timeout_us(Dev, t), final_timeout_us(Dev, t, total)) != 0;
+}
+
+static VL53L0X_Error encode_final_timeout(VL53L0X_DEV Dev, uint32_t us,
+		const struct VL53L0X_range_timing *t, uint16_t *encoded)
+{
+	uint32_t clocks = VL53L0X_calc_timeout_mclks(Dev, us, t->final_period);
+
+	if (!clocks || clocks > (uint32_t)UINT16_MAX - t->pre_clocks)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	*encoded = VL53L0X_encode_timeout(clocks + t->pre_clocks);
+	if (!valid_final_timing(Dev, t, (uint16_t)VL53L0X_decode_timeout(*encoded)))
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	return VL53L0X_ERROR_NONE;
+}
+
+static VL53L0X_Error read_final_clocks(VL53L0X_DEV Dev,
+		const struct VL53L0X_range_timing *t, uint16_t *total)
+{
+	VL53L0X_Error status = read_timeout_mclks(Dev,
+		VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI, total);
+
+	if (status == VL53L0X_ERROR_NONE && !valid_final_timing(Dev, t, *total))
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	return status;
 }
 
 /* Sigma uses the effective integration times. The requested budget is
@@ -677,6 +689,14 @@ static void cache_range_timing(VL53L0X_DEV Dev, const struct VL53L0X_range_timin
 		t->final_period);
 	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs,
 		t->final_period ? final_timeout_us(Dev, t, total) : 0);
+}
+
+/* A failed readback must not leave the previous sequence usable. Retain
+ * its requested budget so an explicit enable can rebuild the final step. */
+void VL53L0X_invalidate_final_timing(VL53L0X_DEV Dev)
+{
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod, 0);
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs, 0);
 }
 
 /* Publish timing only after all register writes have succeeded. */
@@ -724,8 +744,14 @@ VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 			status = read_range_timing(Dev, steps.PreRangeOn, 1, &t);
 		if (status == VL53L0X_ERROR_NONE)
 			status = read_final_clocks(Dev, &t, &total);
-		if (status == VL53L0X_ERROR_NONE)
+		if (status == VL53L0X_ERROR_NONE) {
 			*pTimeOutMicroSecs = final_timeout_us(Dev, &t, total);
+			if (*pTimeOutMicroSecs != VL53L0X_GETDEVICESPECIFICPARAMETER(Dev,
+					FinalRangeTimeoutMicroSecs))
+				VL53L0X_invalidate_final_timing(Dev);
+		} else if (status == VL53L0X_ERROR_INVALID_PARAMS) {
+			VL53L0X_invalidate_final_timing(Dev);
+		}
 		break;
 	default:
 		return VL53L0X_ERROR_INVALID_PARAMS;
@@ -1110,24 +1136,27 @@ VL53L0X_Error VL53L0X_get_measurement_timing_budget_micro_seconds(VL53L0X_DEV De
 	uint16_t total = 0;
 
 	status = read_budget_overhead(Dev, NULL, &t, &used);
-	if (status != VL53L0X_ERROR_NONE)
+	if (status == VL53L0X_ERROR_NONE && t.final_period)
+		status = read_final_clocks(Dev, &t, &total);
+	if (status != VL53L0X_ERROR_NONE) {
+		if (status == VL53L0X_ERROR_INVALID_PARAMS)
+			VL53L0X_invalidate_final_timing(Dev);
 		return status;
+	}
 	VL53L0X_GETPARAMETERFIELD(Dev, MeasurementTimingBudgetMicroSeconds,
 		requested);
 	actual = used;
 	if (t.final_period) {
-		status = read_final_clocks(Dev, &t, &total);
-		if (status != VL53L0X_ERROR_NONE)
-			return status;
 		actual += final_timeout_us(Dev, &t, total);
 		if (!matches_budget(Dev, &t, requested, used, total)) {
 			/* A minimum request can round just below the input limit.
 			 * Keep it only when its encoding matches the hardware. */
-			requested = actual;
-			if (actual < VL53L0X_MIN_TIMING_BUDGET_US &&
-					matches_budget(Dev, &t, VL53L0X_MIN_TIMING_BUDGET_US,
-						used, total))
-				requested = VL53L0X_MIN_TIMING_BUDGET_US;
+			requested = actual < VL53L0X_MIN_TIMING_BUDGET_US ?
+				VL53L0X_MIN_TIMING_BUDGET_US : actual;
+			if (!matches_budget(Dev, &t, requested, used, total)) {
+				VL53L0X_invalidate_final_timing(Dev);
+				return VL53L0X_ERROR_INVALID_PARAMS;
+			}
 		}
 	} else {
 		/* No final timeout register is active. Report the consumed
@@ -1694,7 +1723,7 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 			sigmaEstRtn = cSigmaEstRtnMax;
 		}
 		finalRangeIntegrationTimeMilliSecs =
-			((uint64_t)finalRangeTimeoutMicroSecs + preRangeTimeoutMicroSecs + 500)/1000;
+			integration_ms(preRangeTimeoutMicroSecs, finalRangeTimeoutMicroSecs);
 		if (!finalRangeIntegrationTimeMilliSecs)
 			return VL53L0X_ERROR_INVALID_PARAMS;
 

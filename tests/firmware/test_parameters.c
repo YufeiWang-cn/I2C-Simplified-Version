@@ -42,6 +42,28 @@ static void reject(const VL53L0X_DeviceParameters_t *req, int error)
            before.MeasurementTimingBudgetMicroSeconds);
 }
 
+/* A failed read must preserve every byte of the user's recovery copy. */
+static void test_snapshot_io(void)
+{
+    VL53L0X_DeviceParameters_t params;
+    unsigned char previous[sizeof params];
+    boot();
+    unsigned base = sensor.reads + sensor.writes;
+    assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+    unsigned total = sensor.reads + sensor.writes - base;
+    assert(total > 0);
+    for (unsigned i = 1; i <= total; ++i) {
+        boot();
+        memset(&params, 0x5a, sizeof params);
+        memcpy(previous, &params, sizeof params);
+        sensor.fail_at = sensor.reads + sensor.writes + i;
+        assert(VL53L0X_GetDeviceParameters(DEV, &params) == VL53L0X_ERROR_CONTROL_INTERFACE);
+        assert(DEV->io_error == I2C_WYF_NACK && sensor.reads + sensor.writes == sensor.fail_at);
+        assert(!memcmp(previous, &params, sizeof params));
+    }
+    printf("PASS: %u parameter snapshot NACKs preserve the complete output\n", total);
+}
+
 static void test_period(void)
 {
     const uint16_t factors[] = {0, 1, 2, 1024, 32768, 65535};
@@ -139,11 +161,189 @@ static void test_limit_controls(void)
     assert(enabled == 7 && ctx.dev.io_error == I2C_WYF_NACK);
 }
 
+#define FINAL_STEP VL53L0X_SEQUENCESTEP_FINAL_RANGE
+#define PRE_STEP VL53L0X_SEQUENCESTEP_PRE_RANGE
+#define TIMING ctx.dev.Data.DeviceSpecificParameters
+
+/* Reject untrusted register contents without issuing a shot, consuming a
+ * pending budget or making an otherwise healthy context unusable. */
+static void reject_live_timing(unsigned budget)
+{
+    VL53L0X_Reading reading = {123, 456};
+    VL53L0X_DeviceParameters_t params = {0};
+    uint32_t us = 123;
+    unsigned writes = sensor.writes, starts = sensor.starts;
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_NOT_READY);
+    assert(ctx.ready && ctx.api_status == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(DEV, &us) ==
+           VL53L0X_ERROR_INVALID_PARAMS && us == 123);
+    unsigned char previous[sizeof params];
+    memset(&params, 0xa5, sizeof params);
+    memcpy(previous, &params, sizeof params);
+    assert(VL53L0X_GetDeviceParameters(DEV, &params) == VL53L0X_ERROR_INVALID_PARAMS);
+    assert(!memcmp(&params, previous, sizeof params));
+    assert(VL53L0X_StartMeasurement(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(sensor.starts == starts && sensor.writes == writes);
+    assert(!TIMING.FinalRangeTimeoutMicroSecs && !TIMING.FinalRangeVcselPulsePeriod);
+    assert(ctx.dev.Data.CurrentParameters.MeasurementTimingBudgetMicroSeconds == budget);
+}
+
+/* While FINAL is disabled, removing PRE changes how its dormant timeout
+ * will be interpreted. Compare raw reactivation with a deliberate replan. */
+static void test_restore_budget(void)
+{
+    VL53L0X_Reading reading;
+    VL53L0X_DeviceParameters_t params = {0};
+    uint8_t enabled;
+    unsigned rejected = 0;
+    for (unsigned us = 20000; us <= 35000; us += 100) {
+        for (int replan = 0; replan <= 1; ++replan) {
+            boot();
+            assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, us) == 0);
+            assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 0) == 0);
+            assert(VL53L0X_SetSequenceStepEnable(DEV, PRE_STEP, 0) == 0);
+            assert(VL53L0X_WrByte(DEV, 1, 0xa8) == 0);
+            if (replan)
+                assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 1) == 0);
+            assert(VL53L0X_GetSequenceStepEnable(DEV, FINAL_STEP, &enabled) == 0 && enabled);
+            if (!replan && us == 20000)
+                assert(PAGE[0x71] == 0 && PAGE[0x72] == 0xd5);
+            if (!replan && us <= 22800) {
+                ++rejected;
+                reject_live_timing(us);
+                assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 1) == 0);
+                if (us == 20000) {
+                    assert(PAGE[0x71] == 1 && PAGE[0x72] == 0x91);
+                    assert(TIMING.FinalRangeTimeoutMicroSecs == 11096);
+                }
+            }
+            assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 300);
+            assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+            if (replan || us <= 22800)
+                assert(params.MeasurementTimingBudgetMicroSeconds == us);
+            if (!replan && us == 22900)
+                assert(params.MeasurementTimingBudgetMicroSeconds == 20000);
+            uint8_t hi = PAGE[0x71], lo = PAGE[0x72];
+            assert(VL53L0X_SetDeviceParameters(DEV, &params) == 0);
+            assert(PAGE[0x71] == hi && PAGE[0x72] == lo);
+        }
+    }
+    assert(rejected == 29);
+
+    /* A changed PRE bit can also invalidate an active, cached FINAL. */
+    boot();
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, 20000) == 0);
+    assert(VL53L0X_WrByte(DEV, 1, 0xa8) == 0);
+    assert(VL53L0X_GetWrapAroundCheckEnable(DEV, &enabled) == 0 && enabled);
+    reject_live_timing(20000);
+    assert(VL53L0X_SetWrapAroundCheckEnable(DEV, 1) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+}
+
+static void timing_setup(unsigned period, int pre)
+{
+    boot();
+    if (!pre) {
+        assert(VL53L0X_SetSequenceStepEnable(DEV, PRE_STEP, 0) == 0);
+        assert(VL53L0X_SetSequenceStepTimeout(DEV, VL53L0X_SEQUENCESTEP_DSS, 8U << 16) == 0);
+    }
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, VL53L0X_VCSEL_PERIOD_FINAL_RANGE, period) == 0);
+}
+
+/* Independently classify every combined timeout word at 8, 10, 12 and
+ * 14 PCLK. With PRE off, 20,816 us overhead already covers the minimum
+ * budget, but Sigma still needs 500 us. With PRE on, add 151 PRE clocks
+ * to the closest clock count for 20,000 - 17,579 us. */
+static void test_timeout_words(void)
+{
+    static const unsigned minimum[2][4] = {{17, 14, 11, 10}, {230, 214, 204, 196}};
+    unsigned accepted = 0;
+    for (unsigned pre = 0; pre <= 1; ++pre) {
+        for (unsigned i = 0; i < 4; ++i) {
+            timing_setup(8 + 2 * i, pre);
+            SensorModel base = sensor;
+            VL53L0X_Context seed = ctx;
+            for (unsigned word = 0; word <= UINT16_MAX; ++word) {
+                VL53L0X_DeviceParameters_t params = {0};
+                VL53L0X_Reading reading;
+                unsigned exp = word >> 8;
+                unsigned clocks = exp < 16 ? ((word & 255U) << exp) + 1U : 0;
+                ctx = seed;
+                sensor = base;
+                PAGE[0x71] = (uint8_t)exp;
+                PAGE[0x72] = (uint8_t)word;
+                int rc = VL53L0X_GetDeviceParameters(DEV, &params);
+                if (clocks >= minimum[pre][i] && clocks <= UINT16_MAX) {
+                    ++accepted;
+                    assert(rc == 0 && params.MeasurementTimingBudgetMicroSeconds >= 20000);
+                    assert(VL53L0X_SetDeviceParameters(DEV, &params) == 0);
+                    assert(PAGE[0x71] < 16 && ((unsigned)PAGE[0x72] << PAGE[0x71]) + 1U == clocks);
+                } else {
+                    assert(rc == VL53L0X_ERROR_INVALID_PARAMS);
+                    assert(VL53L0X_StartMeasurement(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+                    assert(sensor.starts == base.starts && sensor.writes == base.writes);
+                    assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 1) == 0);
+                }
+                assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 300);
+            }
+        }
+    }
+    assert(accepted == 18600);
+}
+
+static void test_short_integration(void)
+{
+    /* First request whose decoded PRE + FINAL rounds to at least 1 ms.
+     * With PRE disabled, the four VCSEL periods straddle 500 us differently. */
+    static const unsigned first_us[] = {504, 515, 481, 508};
+    static const unsigned actual_us[] = {519, 534, 503, 534};
+    VL53L0X_DeviceParameters_t params = {0};
+    VL53L0X_Reading reading;
+    for (unsigned i = 0; i < 4; ++i) {
+        timing_setup(8 + 2 * i, 0);
+        assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+        unsigned writes = sensor.writes;
+        unsigned old_us = TIMING.FinalRangeTimeoutMicroSecs;
+        if (i == 1)
+            assert(VL53L0X_SetSequenceStepTimeout(DEV, FINAL_STEP, 1U << 15) ==
+                   VL53L0X_ERROR_INVALID_PARAMS);
+        unsigned below = first_us[i] - 1;
+        assert(VL53L0X_SetSequenceStepTimeout(DEV, FINAL_STEP,
+               (below * 65536U + 500U) / 1000U) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, 20816 + below) ==
+               VL53L0X_ERROR_INVALID_PARAMS);
+        params.MeasurementTimingBudgetMicroSeconds = 20816 + below;
+        reject(&params, VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes && TIMING.FinalRangeTimeoutMicroSecs == old_us);
+        assert(VL53L0X_SetSequenceStepTimeout(DEV, FINAL_STEP,
+               (first_us[i] * 65536U + 500U) / 1000U) == 0);
+        assert(TIMING.FinalRangeTimeoutMicroSecs == actual_us[i]);
+        assert(VL53L0X_Sample(&ctx, &reading) == 0);
+        assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+        assert(params.MeasurementTimingBudgetMicroSeconds == 20816 + first_us[i]);
+        /* An external change by just one clock makes integration too short. */
+        --PAGE[0x72];
+        FixPoint1616_t timeout = 123;
+        assert(VL53L0X_GetSequenceStepTimeout(DEV, FINAL_STEP, &timeout) ==
+               VL53L0X_ERROR_INVALID_PARAMS && timeout == 123);
+        reject_live_timing(20816 + first_us[i]);
+        assert(VL53L0X_SetDeviceParameters(DEV, &params) == 0);
+        assert(VL53L0X_Sample(&ctx, &reading) == 0);
+    }
+}
+
 int main(void)
 {
+    test_snapshot_io();
     test_period();
     test_batch();
     test_limit_controls();
+    test_restore_budget();
+    test_short_integration();
+    test_timeout_words();
+    puts("PASS: 524288 final timeout cases, 18600 restorable and 505688 blocked then repaired");
+    puts("PASS: 151 external timing budgets with and without replan, 4 integration boundaries");
     puts("PASS: timer scaling, batch preflight and all 256 signal control bytes");
     return 0;
 }

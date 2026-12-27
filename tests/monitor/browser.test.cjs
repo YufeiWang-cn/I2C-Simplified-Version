@@ -509,14 +509,15 @@ async function testCalibrationSwitch(page) {
     assert(await page.isDisabled("#save"));
     await page.click("summary");
 
-    // The target message can be lost when a reset interrupts another line.
-    // The subsequent failure still identifies the dedicated calibration app.
+    // Both a spliced prompt and a lost prompt can precede a failure.
     await page.selectOption("#channel", "1");
     for (const stage of ["offset target", "xtalk target"]) {
         await receive(page, dual, "#raw", "200");
         const partial = stage === "offset target" ? "1,20White target at 100 mm. Keep still.\r\n" : "";
         const failure = "sensor=0 failed at " + stage + " (rc=-16, ST=-6). Check setup and reset.\r\n";
         await receive(page, partial + failure, "#raw", "—");
+        await page.waitForSelector("#alert");
+        assert(await page.isHidden("#calibration"));
         assert.equal(await page.textContent("#filtered"), "—");
         assert.match(await page.textContent("#note"), /等待传感器 1/);
         assert.equal(await page.textContent("#alert-detail"), failure.trim());
@@ -545,11 +546,21 @@ async function testCalibrationMismatch(page) {
     // A lost digit can leave a well-formed offset result during XTalk.
     await page.evaluate(text => window.emitChunk(text), grey + offset + offset);
     await page.waitForSelector(warning);
-    assert.match(await page.textContent(warning), /校准参数与标靶不符.*灰靶.*大于 0/s);
+    assert.match(await page.textContent(warning), /校准参数与标靶不符.*灰靶.*8–524287/s);
     assert.equal(await page.textContent("#profile-line"), xtalk.trim());
     assert.equal(await page.textContent("#raw"), "—");
     assert(await page.isDisabled("#save"));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+
+    // An invalid raw rate must be visible with the log collapsed. Preserve
+    // both the previous profile and the target check until a usable result.
+    for (const rate of ["7", "524288"]) {
+        await receive(page, grey + xtalk.replace("1093", rate), "#calibration-title", "校准参数无效");
+        assert.match(await page.textContent(warning), /灰靶.*8–524287.*未更新/);
+        assert.equal(await page.textContent("#profile-line"), xtalk.trim());
+        assert(await page.isDisabled("#save"));
+        await receive(page, offset, "#calibration-title", "校准参数与标靶不符");
+    }
 
     // A new prompt supersedes the earlier one. A matching result resolves
     // the warning, but a conflicting result must never replace the last one.
@@ -586,6 +597,43 @@ async function testCalibrationMismatch(page) {
     await page.waitForSelector("[data-type=live]");
     await receive(page, xtalk, "#profile-line", xtalk.trim());
     assert(await page.isHidden(warning));
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
+async function testCalibrationRestart(page) {
+    const white = "White target at 100 mm. Keep still.\r\n";
+    const grey = "Grey target at 600 mm. Keep still.\r\n";
+    const offset = "#define WYF_PROFILE { 7, 0, 500, 0 }\r\n";
+    const xtalk = "#define WYF_PROFILE { 7, 0, 500, 1093 }\r\n";
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, "1,200,200\r\n", "#raw", "200");
+    await receive(page, grey + xtalk, "#profile-line", xtalk.trim());
+
+    // Older firmware can restart in the middle of its profile line. The
+    // next complete white prompt must replace the interrupted grey one.
+    await receive(page, grey + "#define WYF_PRO", "#calibration-title", "灰靶串扰校准中");
+    const fragment = "White tar";
+    await page.evaluate(text => window.emitChunk(text), fragment);
+    await receive(page, white.slice(fragment.length) + offset, "#profile-line", offset.trim());
+    assert.equal(await page.textContent("#calibration-title"), "校准完成");
+    assert.equal(await page.getAttribute("#calibration", "data-warning"), null);
+
+    // Also recover the target when a distance line is interrupted. A zero
+    // rate after this grey prompt cannot be a legitimate standalone result.
+    await receive(page, "1,201,201\r\n", "#raw", "201");
+    await receive(page, "1,20" + grey + offset, "#calibration-title", "校准参数与标靶不符");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.match(await page.textContent("#calibration-detail"), /灰靶.*8–524287/);
+    await receive(page, xtalk, "#profile-line", xtalk.trim());
+
+    // With the new separator even arbitrary interrupted text is isolated.
+    await receive(page, grey + "diagnostic\r\n" + white + offset, "#profile-line", offset.trim());
+    await receive(page, "1,202,202\r\n", "#raw", "202");
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, "1,1,200,200,0,,,,,", "2,1,201,201,0,resume,,,,", "3,1,202,202,0,resume,,,,"
+    ]);
     await page.click("#connect");
     await page.waitForSelector("[data-type=offline]");
 }
@@ -644,9 +692,10 @@ async function main() {
         await testRestartChannels(page);
         await testCalibrationSwitch(page);
         await testCalibrationMismatch(page);
+        await testCalibrationRestart(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, target mismatch, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, target mismatch, invalid rates, interrupted prompts, reconnect");
     } finally {
         await browser.close();
     }

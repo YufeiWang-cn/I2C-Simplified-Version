@@ -40,11 +40,26 @@ function stopsProgram(frame) {
         frame.stage === "filter configuration");
 }
 
+// Older firmware did not start a calibration run with CRLF. A reset could
+// join a complete prompt to the beginning of a sample or a saved profile.
+// Only recover the prompt, never accept a profile from the middle of a line.
+function interruptedOutput(prefix) {
+    const text = prefix.replace(/\r$/, "");
+    if (/^[01],(?:\d{1,5},)?\d{0,5}$/.test(text))
+        return text.split(",").every(value => Number(value) <= 65535);
+    const header = "#define WYF_PROFILE { ";
+    if (header.startsWith(text)) return text.startsWith("#define ");
+    if (!text.startsWith(header)) return false;
+    // The last separator, minus sign or closing brace may be incomplete.
+    const fields = text.slice(header.length).replace(/, ?$|, -$| \}?$/, "");
+    return /^[1-9]\d?(?:, [01](?:, -?\d{1,6}(?:, \d{1,6})?)?)?$/.test(fields);
+}
+
 // Calibration prints a target line and a profile instead of a sampling
 // header. Recognize those boundaries without adding synthetic CSV events.
 function calibrationStatus(line, pending) {
-    const target = /^(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
-    if (target && +target[2] <= 2000)
+    const target = /(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
+    if (target && +target[2] <= 2000 && (!target.index || interruptedOutput(line.slice(0, target.index))))
         return {kind: target[1] === "White" ? "offset" : "xtalk", mm: +target[2]};
     // Mirror valid_profile() in vl53l0x.c. The printed decimal tokens must
     // also be safe to paste as C literals (no zero-prefixed octal values).
@@ -59,10 +74,15 @@ function calibrationStatus(line, pending) {
             // With no pending prompt either kind of saved profile is usable.
             if ((pending?.kind === "offset" && rate !== 0) ||
                 (pending?.kind === "xtalk" && rate === 0))
-                return {...pending, mismatch: true};
+                return {kind: pending.kind, mm: pending.mm, mismatch: true};
             return {kind: "complete"};
         }
     }
+    // Warn about damaged results only within a known calibration. An
+    // unsolicited invalid line must not dismiss a live sensor failure.
+    if ((pending?.kind === "offset" || pending?.kind === "xtalk") &&
+        line.startsWith("#define WYF_PROFILE "))
+        return {kind: pending.kind, mm: pending.mm, invalid: true};
     return null;
 }
 
