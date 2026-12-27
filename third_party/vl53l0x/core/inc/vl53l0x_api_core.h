@@ -106,6 +106,9 @@ VL53L0X_Error VL53L0X_get_total_signal_rate(VL53L0X_DEV Dev,
 	VL53L0X_RangingMeasurementData_t *pRangingMeasurementData,
 	FixPoint1616_t *ptotal_signal_rate_mcps);
 
+FixPoint1616_t VL53L0X_signal_rate_per_spad(FixPoint1616_t signal,
+	uint16_t spads_q8);
+
 VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 		 uint8_t DeviceRangeStatus,
 		 FixPoint1616_t SignalRate,

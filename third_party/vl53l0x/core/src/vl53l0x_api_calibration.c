@@ -993,10 +993,61 @@ VL53L0X_Error VL53L0X_get_reference_spads(VL53L0X_DEV Dev,
 }
 
 
+/* Error and range interrupts can be pending together. A retried calibration
+ * must wait for a fresh result, even if the previous clear failed. */
+static VL53L0X_Error clear_ref_interrupt(VL53L0X_DEV Dev)
+{
+	uint32_t pending = 0;
+	VL53L0X_Error status = VL53L0X_WrByte(Dev,
+		VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0x03);
+
+	if (status == VL53L0X_ERROR_NONE)
+		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_INTERRUPT_CLEAR, 0);
+	if (status == VL53L0X_ERROR_NONE)
+		status = VL53L0X_GetInterruptMaskStatus(Dev, &pending);
+	if (status == VL53L0X_ERROR_NONE && pending)
+		status = VL53L0X_ERROR_INTERRUPT_NOT_CLEARED;
+	return status;
+}
+
+/* On a device error, stop the one-shot and leave calibration mode. A
+ * failed bus transfer is latched by the platform and must never be retried.
+ * Keep the original error and require successful recalibration before use. */
+static VL53L0X_Error restore_ref_sequence(VL53L0X_DEV Dev, uint8_t sequence,
+	VL53L0X_Error result)
+{
+	VL53L0X_Error status = result;
+
+	if (result == VL53L0X_ERROR_RANGE_ERROR ||
+			result == VL53L0X_ERROR_TIME_OUT ||
+			result == VL53L0X_ERROR_INTERRUPT_NOT_CLEARED) {
+		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSRANGE_START, 0);
+		if (status == VL53L0X_ERROR_NONE)
+			status = clear_ref_interrupt(Dev);
+	}
+	/* A stuck IRQ must not prevent restoring the sequence. */
+	if (status == VL53L0X_ERROR_NONE ||
+			status == VL53L0X_ERROR_RANGE_ERROR ||
+			status == VL53L0X_ERROR_INTERRUPT_NOT_CLEARED) {
+		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
+			sequence);
+		if (status == VL53L0X_ERROR_NONE)
+			PALDevDataSet(Dev, SequenceConfig, sequence);
+	}
+	if (result != VL53L0X_ERROR_NONE || status != VL53L0X_ERROR_NONE)
+		PALDevDataSet(Dev, PalState, VL53L0X_STATE_ERROR);
+	else if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_ERROR)
+		PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
+	return result != VL53L0X_ERROR_NONE ? result : status;
+}
+
 VL53L0X_Error VL53L0X_perform_single_ref_calibration(VL53L0X_DEV Dev,
 		uint8_t vhv_init_byte)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
+
+	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_ERROR)
+		Status = clear_ref_interrupt(Dev);
 
 	if (Status == VL53L0X_ERROR_NONE)
 		Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSRANGE_START,
@@ -1061,6 +1112,11 @@ VL53L0X_Error VL53L0X_perform_vhv_calibration(VL53L0X_DEV Dev,
 	uint8_t PhaseCal = 0;
 	uint8_t PhaseCalInt = 0;
 
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (restore_config && PALDevDataGet(Dev, PalState) != VL53L0X_STATE_IDLE)
+		return VL53L0X_ERROR_INVALID_COMMAND;
+
 	/* store the value of the sequence config,
 	 * this will be reset before the end of the function
 	 */
@@ -1083,16 +1139,8 @@ VL53L0X_Error VL53L0X_perform_vhv_calibration(VL53L0X_DEV Dev,
 	} else
 		*pVhvSettings = 0;
 
-
-	if ((Status == VL53L0X_ERROR_NONE) && restore_config) {
-		/* restore the previous Sequence Config */
-		Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
-				SequenceConfig);
-		if (Status == VL53L0X_ERROR_NONE)
-			PALDevDataSet(Dev, SequenceConfig, SequenceConfig);
-
-	}
-
+	if (restore_config)
+		return restore_ref_sequence(Dev, SequenceConfig, Status);
 	return Status;
 }
 
@@ -1105,6 +1153,11 @@ VL53L0X_Error VL53L0X_perform_phase_calibration(VL53L0X_DEV Dev,
 	uint8_t VhvSettings = 0;
 	uint8_t PhaseCal = 0;
 	uint8_t VhvSettingsint;
+
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (restore_config && PALDevDataGet(Dev, PalState) != VL53L0X_STATE_IDLE)
+		return VL53L0X_ERROR_INVALID_COMMAND;
 
 	/* store the value of the sequence config,
 	 * this will be reset before the end of the function
@@ -1128,16 +1181,8 @@ VL53L0X_Error VL53L0X_perform_phase_calibration(VL53L0X_DEV Dev,
 	} else
 		*pPhaseCal = 0;
 
-
-	if ((Status == VL53L0X_ERROR_NONE) && restore_config) {
-		/* restore the previous Sequence Config */
-		Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
-				SequenceConfig);
-		if (Status == VL53L0X_ERROR_NONE)
-			PALDevDataSet(Dev, SequenceConfig, SequenceConfig);
-
-	}
-
+	if (restore_config)
+		return restore_ref_sequence(Dev, SequenceConfig, Status);
 	return Status;
 }
 
@@ -1146,6 +1191,12 @@ VL53L0X_Error VL53L0X_perform_ref_calibration(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	uint8_t SequenceConfig = 0;
+
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (PALDevDataGet(Dev, PalState) != VL53L0X_STATE_IDLE &&
+			PALDevDataGet(Dev, PalState) != VL53L0X_STATE_ERROR)
+		return VL53L0X_ERROR_INVALID_COMMAND;
 
 	/* store the value of the sequence config,
 	 * this will be reset before the end of the function
@@ -1163,17 +1214,7 @@ VL53L0X_Error VL53L0X_perform_ref_calibration(VL53L0X_DEV Dev,
 		Status = VL53L0X_perform_phase_calibration(
 			Dev, pPhaseCal, get_data_enable, 0);
 
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		/* restore the previous Sequence Config */
-		Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
-				SequenceConfig);
-		if (Status == VL53L0X_ERROR_NONE)
-			PALDevDataSet(Dev, SequenceConfig, SequenceConfig);
-
-	}
-
-	return Status;
+	return restore_ref_sequence(Dev, SequenceConfig, Status);
 }
 
 VL53L0X_Error VL53L0X_set_ref_calibration(VL53L0X_DEV Dev,

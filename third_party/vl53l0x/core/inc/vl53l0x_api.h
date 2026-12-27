@@ -212,6 +212,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetPalState(VL53L0X_DEV Dev,
  * @return  VL53L0X_ERROR_NONE                  Success
  * @return  VL53L0X_ERROR_MODE_NOT_SUPPORTED    This error occurs when PowerMode
  * is not in the supported list
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Continuous acquisition is active or a
+ * failed calibration requires a full retry or reset.
  * @return  "Other error code"    See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_SetPowerMode(VL53L0X_DEV Dev,
@@ -400,6 +403,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceAddress(VL53L0X_DEV Dev,
  *
  * @param   Dev                   Device Handle
  * @return  VL53L0X_ERROR_NONE     Success
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Continuous acquisition is active or a
+ * failed calibration requires a full retry or reset.
  * @return  "Other error code"    See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev);
@@ -454,6 +460,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetTuningSettingBuffer(VL53L0X_DEV Dev,
  *
  * @param   Dev                   Device Handle
  * @return  VL53L0X_ERROR_NONE     Success
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Continuous acquisition is active or a
+ * failed calibration requires a full retry or reset.
  * @return  "Other error code"    See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_StaticInit(VL53L0X_DEV Dev);
@@ -523,6 +532,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
  * encodes to the observed final timeout for the current sequence.
  * With final ranging disabled, the snapshot retains a restorable budget.
  * MSRC and pre-range use separate enable bits and a shared threshold.
+ * HistogramMode and XTalkCompensationRangeMilliMeter are unsupported
+ * and always read back as disabled and zero respectively.
  *
  * @note This function Access to the device
  *
@@ -731,7 +742,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetVcselPulsePeriod(VL53L0X_DEV Dev,
  * @brief Sets the VCSEL pulse period.
  *
  * @par Function Description
- * This function retrieves the VCSEL pulse period for the given period type.
+ * Validate the timing plan, program the period, then calibrate phase.
+ * After calibration failure, normal measurements are blocked until
+ * successful recalibration. A period change in this state repeats
+ * VHV and phase calibration. Reset and reinitialize after a bus error.
  *
  * @note This function Accesses the device
  *
@@ -741,6 +755,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetVcselPulsePeriod(VL53L0X_DEV Dev,
  * @return  VL53L0X_ERROR_NONE            Success
  * @return  VL53L0X_ERROR_INVALID_PARAMS  Error VcselPeriodType parameter not
  *                                       supported.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Stop continuous acquisition and leave standby before reconfiguration.
  * @return  "Other error code"           See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_SetVcselPulsePeriod(VL53L0X_DEV Dev,
@@ -828,7 +844,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_SetSequenceStepTimeout(VL53L0X_DEV Dev,
  * @brief Gets the timeout of a requested sequence step.
  *
  * @par Function Description
- * This function retrieves the timeout of a requested sequence step.
+ * Return the effective step timeout. A disabled final step has no
+ * effective timeout and returns VL53L0X_ERROR_INVALID_PARAMS.
  *
  * @note This function Accesses the device
  *
@@ -1179,8 +1196,9 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetLimitCheckValue(VL53L0X_DEV Dev,
  * @par Function Description
  * This function get a the current value of the signal used for the limit check.
  * To obtain the latest value you should run a ranging before.
- * The value reported is linked to the limit check identified with the
- * LimitCheckId.
+ * RANGE_IGNORE_THRESHOLD reports Q16.16 MCPS per effective SPAD,
+ * as used by the comparison. Zero SPADs yield zero. Values outside
+ * the Q16.16 range saturate to UINT32_MAX.
  *
  * @note This function Access to the device
  *
@@ -1283,6 +1301,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetDmaxCalParameters(VL53L0X_DEV Dev,
  *
  * @param   Dev                  Device Handle
  * @return  VL53L0X_ERROR_NONE    Success
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Final ranging is unavailable or the device is not ready.
  * @return  "Other error code"   See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev);
@@ -1305,6 +1325,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev);
  * @param   pVhvSettings         Pointer to vhv settings parameter.
  * @param   pPhaseCal            Pointer to PhaseCal parameter.
  * @return  VL53L0X_ERROR_NONE    Success
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Stop continuous acquisition and leave standby before calibration.
  * @return  "Other error code"   See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformRefCalibration(VL53L0X_DEV Dev,
@@ -1366,6 +1388,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkMeasurement(VL53L0X_DEV Dev,
  * @return  VL53L0X_ERROR_NONE    Success
  * @return  VL53L0X_ERROR_RANGE_ERROR   Insufficient valid shots or a
  * rate that cannot be represented by a nonzero Q3.13 register value.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Requires an idle device with final ranging enabled and valid timing.
  * @return  "Other error code"   See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkCalibration(VL53L0X_DEV Dev,
@@ -1395,6 +1419,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformXTalkCalibration(VL53L0X_DEV Dev,
  * function.
  *
  * @return  VL53L0X_ERROR_NONE    Success
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Requires an idle device with final ranging enabled and valid timing.
  * @return  "Other error code"   See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformOffsetCalibration(VL53L0X_DEV Dev,
@@ -1413,6 +1439,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_PerformOffsetCalibration(VL53L0X_DEV Dev,
  *
 
  * @param   Dev                  Device Handle
+ * @return  VL53L0X_ERROR_INVALID_COMMAND  Final ranging is disabled or
+ *                                         calibration must be repeated.
  * @return  VL53L0X_ERROR_NONE                  Success
  * @return  VL53L0X_ERROR_MODE_NOT_SUPPORTED    This error occurs when
  * DeviceMode programmed with @a VL53L0X_SetDeviceMode is not in the supported
@@ -1513,6 +1541,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementRefSignal(VL53L0X_DEV Dev,
  *
  * @param   Dev                      Device Handle
  * @param   pRangingMeasurementData  Pointer to the data structure to fill up.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND  Final ranging is disabled or
+ *                                         calibration must be repeated.
  * @return  VL53L0X_ERROR_NONE        Success
  * @return  "Other error code"       See ::VL53L0X_Error
  */
@@ -1557,6 +1587,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetHistogramMeasurementData(VL53L0X_DEV Dev,
  *
  * @param   Dev                       Device Handle
  * @param   pRangingMeasurementData   Pointer to the data structure to fill up.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND  Final ranging is disabled or
+ *                                         calibration must be repeated.
  * @return  VL53L0X_ERROR_NONE         Success
  * @return  "Other error code"        See ::VL53L0X_Error
  */
@@ -1906,6 +1938,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSpadAmbientDamperFactor(VL53L0X_DEV Dev,
  *                                       1:=aperture, 0:=Non-Aperture
  * @return  VL53L0X_ERROR_NONE            Success
  * @return  VL53L0X_ERROR_REF_SPAD_INIT   Error in the Ref Spad procedure.
+ * @return  VL53L0X_ERROR_INVALID_COMMAND
+ * Requires an idle device with final ranging enabled and valid timing.
  * @return  "Other error code"           See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_PerformRefSpadManagement(VL53L0X_DEV Dev,

@@ -190,10 +190,27 @@ VL53L0X_Error VL53L0X_GetPalState(VL53L0X_DEV Dev, VL53L0X_State *pPalState)
 	return Status;
 }
 
+/* Only reset or full calibration can leave a calibration error. Never
+ * re-initialize a sensor underneath an active continuous acquisition. */
+static VL53L0X_Error configuration_status(VL53L0X_DEV Dev)
+{
+	VL53L0X_State state = PALDevDataGet(Dev, PalState);
+
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (state == VL53L0X_STATE_ERROR || state == VL53L0X_STATE_RUNNING)
+		return VL53L0X_ERROR_INVALID_COMMAND;
+	return VL53L0X_ERROR_NONE;
+}
+
 VL53L0X_Error VL53L0X_SetPowerMode(VL53L0X_DEV Dev, VL53L0X_PowerModes PowerMode)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
+
+	Status = configuration_status(Dev);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	/* Only level1 of Power mode exists */
 	if ((PowerMode != VL53L0X_POWERMODE_STANDBY_LEVEL1)
@@ -401,6 +418,10 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 
 	LOG_FUNCTION_START("");
 
+	Status = configuration_status(Dev);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
+
 	/* by default the I2C is running at 1V8 if you want to change it you
 	 * need to include this define at compilation level. */
 #ifdef USE_I2C_2V8
@@ -588,6 +609,10 @@ VL53L0X_Error VL53L0X_StaticInit(VL53L0X_DEV Dev)
 	uint32_t seqTimeoutMicroSecs;
 
 	LOG_FUNCTION_START("");
+
+	Status = configuration_status(Dev);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	Status = VL53L0X_get_info_from_device(Dev, 1);
 	if (Status != VL53L0X_ERROR_NONE)
@@ -876,6 +901,18 @@ static VL53L0X_Error prepare_sequence(VL53L0X_DEV Dev, uint8_t config,
 	return VL53L0X_prepare_timing_budget(Dev, budget, &steps, timing);
 }
 
+/* The final step can be disabled without rewriting the timeout registers.
+ * Invalidate both effective values even on the short sequence-only path. */
+static void cache_sequence(VL53L0X_DEV Dev, uint8_t config)
+{
+	PALDevDataSet(Dev, SequenceConfig, config);
+	VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable, config >> 7);
+	if (!(config & 0x80)) {
+		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod, 0);
+		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs, 0);
+	}
+}
+
 /* When removing pre-ranging, its clocks must no longer count against
  * the new total even if the second write fails. For the inverse change
  * load the longer total first. Never issue a rollback after a bus fault. */
@@ -895,8 +932,7 @@ static VL53L0X_Error apply_sequence(VL53L0X_DEV Dev, uint8_t current,
 	if (status == VL53L0X_ERROR_NONE) {
 		if (timing)
 			VL53L0X_commit_timing_budget(Dev, budget, timing);
-		PALDevDataSet(Dev, SequenceConfig, config);
-		VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable, config >> 7);
+		cache_sequence(Dev, config);
 	}
 	return status;
 }
@@ -1023,6 +1059,10 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 	int i;
 
 	LOG_FUNCTION_START("");
+
+	/* Neither legacy field is implemented on this sensor. */
+	pDeviceParameters->HistogramMode = VL53L0X_HISTOGRAMMODE_DISABLED;
+	pDeviceParameters->XTalkCompensationRangeMilliMeter = 0;
 
 	Status = VL53L0X_GetDeviceMode(Dev, &(pDeviceParameters->DeviceMode));
 
@@ -1305,6 +1345,7 @@ VL53L0X_Error VL53L0X_GetSequenceStepEnable(VL53L0X_DEV Dev,
 		&SequenceConfig);
 
 	if (Status == VL53L0X_ERROR_NONE) {
+		cache_sequence(Dev, SequenceConfig);
 		Status = sequence_step_enabled(Dev, SequenceStepId,
 			SequenceConfig, pSequenceStepEnabled);
 	}
@@ -1359,8 +1400,7 @@ VL53L0X_Error VL53L0X_GetSequenceStepEnables(VL53L0X_DEV Dev,
 	status = decode_sequence(Dev, config, pSchedulerSequenceSteps);
 	if (status == VL53L0X_ERROR_NONE) {
 		/* Phase calibration restores this sequence after a VCSEL change. */
-		PALDevDataSet(Dev, SequenceConfig, config);
-		VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable, config >> 7);
+		cache_sequence(Dev, config);
 	}
 	return status;
 }
@@ -1831,8 +1871,9 @@ VL53L0X_Error VL53L0X_GetLimitCheckCurrent(VL53L0X_DEV Dev, uint16_t LimitCheckI
 			/* Need to run a ranging to have the latest values */
 			LastRangeDataBuffer = PALDevDataGet(Dev,
 				LastRangeMeasure);
-			*pLimitCheckCurrent =
-				LastRangeDataBuffer.SignalRateRtnMegaCps;
+			*pLimitCheckCurrent = VL53L0X_signal_rate_per_spad(
+				LastRangeDataBuffer.SignalRateRtnMegaCps,
+				LastRangeDataBuffer.EffectiveSpadRtnCount);
 
 			break;
 
@@ -1884,15 +1925,8 @@ VL53L0X_Error VL53L0X_GetWrapAroundCheckEnable(VL53L0X_DEV Dev,
 
 	Status = VL53L0X_RdByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG, &data);
 	if (Status == VL53L0X_ERROR_NONE) {
-		PALDevDataSet(Dev, SequenceConfig, data);
-		if (data & (0x01 << 7))
-			*pWrapAroundCheckEnable = 0x01;
-		else
-			*pWrapAroundCheckEnable = 0x00;
-	}
-	if (Status == VL53L0X_ERROR_NONE) {
-		VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable,
-			*pWrapAroundCheckEnable);
+		cache_sequence(Dev, data);
+		*pWrapAroundCheckEnable = data >> 7;
 	}
 
 	LOG_FUNCTION_END(Status);
@@ -1914,7 +1948,9 @@ VL53L0X_Error VL53L0X_SetDmaxCalParameters(VL53L0X_DEV Dev,
 		/* Run VL53L0X_get_info_from_device wit option 4 to get
 		 * signal rate at 400 mm if the value have been already
 		 * get this function will return with no access to device */
-		VL53L0X_get_info_from_device(Dev, 4);
+		Status = VL53L0X_get_info_from_device(Dev, 4);
+		if (Status != VL53L0X_ERROR_NONE)
+			return Status;
 
 		SignalRateRtnMegaCpsTemp = VL53L0X_GETDEVICESPECIFICPARAMETER(
 			Dev, SignalRateMeasFixed400mm);
@@ -1951,12 +1987,31 @@ VL53L0X_Error VL53L0X_GetDmaxCalParameters(VL53L0X_DEV Dev,
 /* End Group PAL Parameters Functions */
 
 /* Group PAL Measurement Functions */
+/* Never publish a calibration result or a stale distance as a new sample. */
+static VL53L0X_Error ranging_status(VL53L0X_DEV Dev, uint8_t allow_running)
+{
+	VL53L0X_State state = PALDevDataGet(Dev, PalState);
+
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (state != VL53L0X_STATE_IDLE && !(allow_running && state == VL53L0X_STATE_RUNNING))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+	if (!(PALDevDataGet(Dev, SequenceConfig) & 0x80) ||
+			!VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs))
+		return VL53L0X_ERROR_INVALID_COMMAND;
+	return VL53L0X_ERROR_NONE;
+}
+
 VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	VL53L0X_DeviceModes DeviceMode;
 
 	LOG_FUNCTION_START("");
+
+	Status = ranging_status(Dev, 1);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	/* Get Current DeviceMode */
 	Status = VL53L0X_GetDeviceMode(Dev, &DeviceMode);
@@ -2027,6 +2082,9 @@ VL53L0X_Error VL53L0X_PerformXTalkCalibration(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
+	Status = ranging_status(Dev, 0);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 	Status = VL53L0X_perform_xtalk_calibration(Dev, XTalkCalDistance,
 		pXTalkCompensationRateMegaCps);
 
@@ -2040,6 +2098,9 @@ VL53L0X_Error VL53L0X_PerformOffsetCalibration(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
+	Status = ranging_status(Dev, 0);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 	Status = VL53L0X_perform_offset_calibration(Dev, CalDistanceMilliMeter,
 		pOffsetMicroMeter);
 
@@ -2101,6 +2162,10 @@ VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 	uint8_t StartStopByte = VL53L0X_REG_SYSRANGE_MODE_START_STOP;
 	uint32_t LoopNb;
 	LOG_FUNCTION_START("");
+
+	Status = ranging_status(Dev, 0);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	/* Get Current DeviceMode */
 	VL53L0X_GetDeviceMode(Dev, &DeviceMode);
@@ -2186,8 +2251,9 @@ VL53L0X_Error VL53L0X_StopMeasurement(VL53L0X_DEV Dev)
 	Status = VL53L0X_WrByte(Dev, 0x00, 0x01);
 	Status = VL53L0X_WrByte(Dev, 0xFF, 0x00);
 
-	if (Status == VL53L0X_ERROR_NONE) {
-		/* Set PAL State to Idle */
+	if (Status == VL53L0X_ERROR_NONE &&
+			PALDevDataGet(Dev, PalState) == VL53L0X_STATE_RUNNING) {
+		/* Stopping does not repair an interrupted calibration. */
 		PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 	}
 
@@ -2283,6 +2349,10 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 	VL53L0X_RangingMeasurementData_t LastRangeDataBuffer;
 
 	LOG_FUNCTION_START("");
+
+	Status = ranging_status(Dev, 1);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	/* Read the 12-byte result block (0x14 through 0x1f) in one burst. */
 	Status = VL53L0X_ReadMulti(Dev, 0x14, localBuffer, sizeof localBuffer);
@@ -2434,6 +2504,10 @@ VL53L0X_Error VL53L0X_PerformSingleRangingMeasurement(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 
 	LOG_FUNCTION_START("");
+
+	Status = ranging_status(Dev, 0);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 
 	/* This function will do a complete single ranging
 	 * Here we fix the mode! */
@@ -2908,6 +2982,9 @@ VL53L0X_Error VL53L0X_PerformRefSpadManagement(VL53L0X_DEV Dev,
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 	LOG_FUNCTION_START("");
 
+	Status = ranging_status(Dev, 0);
+	if (Status != VL53L0X_ERROR_NONE)
+		return Status;
 	Status = VL53L0X_perform_ref_spad_management(Dev, refSpadCount,
 		isApertureSpads);
 

@@ -157,6 +157,9 @@ int VL53L0X_Refresh(VL53L0X_Context *ctx)
         return I2C_WYF_INVALID;
     if (!ctx->ready)
         return VL53L0X_NOT_READY;
+    if (!ctx->dev.io_error && ctx->dev.Data.PalState != VL53L0X_STATE_IDLE &&
+        ctx->dev.Data.PalState != VL53L0X_STATE_ERROR)
+        return VL53L0X_NOT_READY;
     return reference(ctx);
 }
 
@@ -179,6 +182,12 @@ int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out)
         return VL53L0X_NOT_READY;
     ctx->range_status = -1;
     status = VL53L0X_PerformSingleRangingMeasurement(&ctx->dev, &result);
+    if (status == VL53L0X_ERROR_INVALID_COMMAND && !ctx->dev.io_error) {
+        /* Re-enabling the final step or recalibrating can restore readiness. */
+        ctx->step = "ranging disabled";
+        ctx->api_status = status;
+        return VL53L0X_NOT_READY;
+    }
     if (status == VL53L0X_ERROR_RANGE_ERROR && !ctx->dev.io_error) {
         /* ST returns early on an error interrupt, before clearing it. */
         CALL("clear range error", VL53L0X_ClearInterruptMask(&ctx->dev, 0));
@@ -202,6 +211,12 @@ static int calibrate(VL53L0X_Context *ctx, u16 mm, VL53L0X_Profile *out, int xta
     if (!ctx || !out || !mm || mm > 2000U)
         return I2C_WYF_INVALID;
     if (!ctx->ready || (xtalk && !ctx->has_offset))
+        return VL53L0X_NOT_READY;
+    /* Avoid disabling the saved compensation when target measurements
+     * cannot start. A latched transport error still takes precedence. */
+    if (!ctx->dev.io_error && (ctx->dev.Data.PalState != VL53L0X_STATE_IDLE ||
+        !(ctx->dev.Data.SequenceConfig & 0x80) ||
+        !ctx->dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs))
         return VL53L0X_NOT_READY;
 
     VL53L0X_Profile next = ctx->profile;

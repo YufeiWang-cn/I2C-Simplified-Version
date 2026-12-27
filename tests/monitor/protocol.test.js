@@ -4,6 +4,12 @@ const {createRecording, calibrationStatus, lineStream, parseFrame, toCsv} = requ
 assert.deepEqual(calibrationStatus("White target at 100 mm. Keep still."), {kind:"offset", mm:100});
 assert.deepEqual(calibrationStatus("Grey target at 2000 mm. Keep still."), {kind:"xtalk", mm:2000});
 assert.deepEqual(calibrationStatus("#define WYF_PROFILE { 7, 0, -500, 1093 }"), {kind:"complete"});
+for (const values of ["3, 0, -512000, 0", "12, 0, 511000, 8", "32, 1, 0, 524287"])
+    assert.deepEqual(calibrationStatus("#define WYF_PROFILE { " + values + " }"), {kind:"complete"});
+for (const values of ["0, 0, 0, 0", "2, 1, 0, 0", "13, 0, 0, 0", "33, 1, 0, 0",
+                      "7, 2, 0, 0", "7, 0, -512250, 0", "7, 0, 511250, 0", "7, 0, 249, 0",
+                      "7, 0, 0, 1", "7, 0, 0, 7", "7, 0, 0, 524288", "7, 0, 0500, 0"])
+    assert.equal(calibrationStatus("#define WYF_PROFILE { " + values + " }"), null);
 for (const text of ["White target at 0 mm. Keep still.", "Grey target at 2001 mm. Keep still.",
                     "White target at 100 mm.", "#define WYF_PROFILE { 1, 0, bad, 20 }", "WYF_PROFILE"])
     assert.equal(calibrationStatus(text), null);
@@ -43,6 +49,9 @@ stream("1,1,1\r\n0,2,2\r\n");
 stream.discardPartial();
 stream("1,3,3\n");
 assert.deepEqual(lines, ["0,2,2", "1,3,3"]);
+
+assert.deepEqual(parseFrame("sensor=0 failed at ranging disabled (rc=-14, ST=-30). Check setup and reset."),
+    {id:0, state:"failed", stage:"ranging disabled", rc:-14, st:-30});
 
 function testEvents() {
     const recording = createRecording();

@@ -120,7 +120,7 @@ def check_revisions(version, history):
     assert current.splitlines()[0].endswith(version)
     assert f"`coreRevision` 为 {revision}" in current
     for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3"), ("v2.0.4", "4"),
-                          ("v2.0.5", "5"), ("v2.0.6", "6")):
+                          ("v2.0.5", "5"), ("v2.0.6", "6"), ("v2.0.7", "7")):
         section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
         assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
         ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
@@ -163,7 +163,7 @@ def main():
     for asset in (Path("docs/figures/core.svg"), MONITOR / "index.html"):
         assert version + "<" in read(asset), asset
     for name in ("monitor", "monitor-fault", "monitor-paused", "monitor-empty",
-                 "monitor-startup", "monitor-mixed", "monitor-calibration"):
+                 "monitor-startup", "monitor-mixed", "monitor-calibration", "monitor-profile"):
         path = Path(f"docs/figures/{name}.png")
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), path
         for doc in (zh, en, gallery):
@@ -172,6 +172,8 @@ def main():
         assert "figures/xtalk-rate.svg" in doc
         assert "figures/timing-budget.svg" in doc
         assert "figures/vcsel.svg" in doc
+        assert "figures/phase-recovery.svg" in doc
+        assert "figures/monitor-profile.png" in doc
         assert "figures/monitor-calibration.png" in doc
     uart = "sensor,raw_mm,filtered_mm"
     for doc in (zh, en, read(RANGING / "main.c"), read("docs/figures/serial.svg")):

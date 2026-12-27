@@ -475,6 +475,12 @@ async function testCalibrationSwitch(page) {
     // The target or the final profile alone must retire stale readings.
     await page.evaluate(() => window.emitChunk("sensor=1 failed at filter configuration\n"));
     await page.waitForSelector("#alert");
+    const invalid = "#define WYF_PROFILE { 0, 0, 0, 0 }";
+    await page.evaluate(line => window.emitChunk(line + "\r\n"), invalid);
+    await page.waitForFunction(line => document.getElementById("log").textContent.includes(line), invalid);
+    assert(await page.isVisible("#alert"));
+    assert(await page.isHidden("#calibration"));
+    assert.equal(await page.textContent("#profile-line"), "#define WYF_PROFILE { 7, 0, 500, 0 }");
     await receive(page, "Grey target at 600 mm. Keep still.\r\n", "#calibration-title", "灰靶串扰校准中");
     assert(await page.isHidden("#alert"));
     await page.click("#reset");
@@ -485,11 +491,41 @@ async function testCalibrationSwitch(page) {
     assert.match(await page.textContent("#note"), /xtalk target/);
     assert(await page.isHidden("#calibration"));
     await receive(page, dual, "#raw", "100");
-    await page.evaluate(() => window.emitChunk("#define WYF_PROFILE { 7, 0, -250, 1093 }\r\n"));
+    const profile = "#define WYF_PROFILE { 7, 0, -250, 1093 }";
+    await page.evaluate(line => window.emitChunk(line + "\r\n"), profile);
     await page.waitForSelector("#calibration");
     assert.equal(await page.textContent("#raw"), "—");
     assert.equal(await page.textContent("#calibration-title"), "校准完成");
+    await page.evaluate(() => window.emitChunk("diagnostic\n".repeat(10)));
+    await page.waitForFunction(() => !document.getElementById("log").textContent.includes("WYF_PROFILE"));
+    await page.click("summary");
+    assert(await page.isVisible("#profile-line"));
+    assert.equal(await page.textContent("#profile-line"), profile);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+    await page.click("#reset");
+    assert(await page.isHidden("#calibration"));
+    assert(await page.isHidden("#profile"));
+    assert.equal(await page.textContent("#profile-line"), "");
+    assert(await page.isDisabled("#save"));
+    await page.click("summary");
+
+    // The target message can be lost when a reset interrupts another line.
+    // The subsequent failure still identifies the dedicated calibration app.
+    await page.selectOption("#channel", "1");
+    for (const stage of ["offset target", "xtalk target"]) {
+        await receive(page, dual, "#raw", "200");
+        const partial = stage === "offset target" ? "1,20White target at 100 mm. Keep still.\r\n" : "";
+        const failure = "sensor=0 failed at " + stage + " (rc=-16, ST=-6). Check setup and reset.\r\n";
+        await receive(page, partial + failure, "#raw", "—");
+        assert.equal(await page.textContent("#filtered"), "—");
+        assert.match(await page.textContent("#note"), /等待传感器 1/);
+        assert.equal(await page.textContent("#alert-detail"), failure.trim());
+        await receive(page, "1,210,210\r\n", "#raw", "210");
+        const lines = await exportCsv(page, "vl53l0x-samples.csv");
+        assert.equal(lines.at(-2), ",0,,,,failed," + stage + ",-16,-6,");
+        assert.match(lines.at(-1), /^\d+,1,210,210,0,resume,,,,/);
+        assert(await page.evaluate(() => window.paths.slice(-2).every(path => path.endsWith("MM"))));
+    }
     await page.click("#connect");
     await page.waitForSelector("[data-type=offline]");
     assert(await page.isHidden("#calibration"));

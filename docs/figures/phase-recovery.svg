@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="648" viewBox="0 0 1200 648" role="img" aria-labelledby="title desc">
+  <title id="title">相位校准收到错误中断后，如何确认已经恢复测距</title>
+  <desc id="desc">最终测距周期 12 PCLK，预算 33000 微秒。模型在校准时注入错误中断。新版恢复原序列，并在重新校准成功后启动一次普通测距，读回预算 32953 微秒。旧版在直接重试时仍留在校准序列。</desc>
+  <style>
+    text{font:20px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#173554}
+    .head{font-size:33px;font-weight:700}.tag{font-weight:700;fill:#536d88;font-size:18px}
+    .note{font-size:18px;fill:#486581}.title{font-size:23px;font-weight:700}
+    .mono{font:700 29px Consolas,monospace}.ok{fill:#006b64}.bad{fill:#9d4013}
+    .white{fill:white;font-weight:700}.label{font-weight:700}
+    .arr{stroke:#6f8dab;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <rect width="1200" height="648" rx="24" fill="#f3f7fc"/>
+  <text x="44" y="58" class="head">相位校准报错后，怎样确认测距已恢复？</text>
+  <text x="1156" y="53" class="tag" text-anchor="end">VL53L0X　/　寄存器模型</text>
+  <text x="44" y="99" class="note">最终测距周期设为 12 PCLK　·　请求预算 33 000 µs　·　I²C 通信正常　·　首次调用返回 −6</text>
+  <g text-anchor="middle">
+    <rect x="44" y="126" width="321" height="133" rx="16" fill="#fff" stroke="#c3d4e5" stroke-width="2"/>
+    <text x="205" y="163" class="label">原测量序列</text>
+    <text x="205" y="205" class="mono">0xE8</text>
+    <text x="205" y="238" class="note">保存寄存器 0x01 的值</text>
+    <path d="M383 193h37m-10-10 10 10-10 10" class="arr"/>
+    <rect x="439" y="126" width="322" height="133" rx="16" fill="#fff5e7" stroke="#efc499" stroke-width="2"/>
+    <text x="600" y="163" class="label bad">相位校准序列</text>
+    <text x="600" y="205" class="mono bad">0x02</text>
+    <text x="600" y="238" class="note">注入错误中断 0x13 = 0x0C</text>
+    <path d="M780 193h37m-10-10 10 10-10 10" class="arr"/>
+    <rect x="835" y="126" width="321" height="133" rx="16" fill="#e1f7f2" stroke="#91d8c8" stroke-width="2"/>
+    <text x="996" y="163" class="label ok">恢复原序列</text>
+    <text x="996" y="205" class="mono ok">0xE8</text>
+    <text x="996" y="238" class="note">重新校准成功后才允许采样</text>
+  </g>
+  <text x="44" y="311" class="title">撤掉模拟故障后，重试同一请求，再采样一次</text>
+  <rect x="44" y="335" width="1112" height="174" rx="15" fill="#fff"/>
+  <path d="M59 335H1141Q1156 335 1156 350V390H44V350Q44 335 59 335" fill="#153d64"/>
+  <path d="M44 449H1156V494Q1156 509 1141 509H59Q44 509 44 494" fill="#e1f7f2"/>
+  <g text-anchor="middle">
+    <text x="145" y="370" class="white">版本</text>
+    <text x="360" y="370" class="white">重试后序列</text>
+    <text x="600" y="370" class="white">读回预算</text>
+    <text x="846" y="370" class="white">普通测距次数</text>
+    <text x="1056" y="370" class="white">相位校准次数</text>
+    <text x="145" y="427">v2.0.7</text>
+    <text x="360" y="427" class="bad">0x02</text>
+    <text x="600" y="427" class="bad">2 870 µs</text>
+    <text x="846" y="427" class="bad">0</text>
+    <text x="1056" y="427" class="bad">1</text>
+    <text x="145" y="487" class="label ok">v2.0.8</text>
+    <text x="360" y="487" class="label ok">0xE8</text>
+    <text x="600" y="487" class="label ok">32 953 µs</text>
+    <text x="846" y="487" class="label ok">1</text>
+    <text x="1056" y="487" class="label ok">0</text>
+  </g>
+  <text x="44" y="551" class="note">次数仅统计重试成功后的那一次采样。两版重试均返回 0，必须检查实际启动的是哪种操作。</text>
+  <path d="M44 578H1156" stroke="#c3d4e5" stroke-width="2"/>
+  <text x="44" y="616" class="label">上板建议</text>
+  <text x="156" y="616" class="note">校准报错时停止采样，检查总线，复位并重新初始化传感器。只清中断无法保证时序配置完整。</text>
+</svg>

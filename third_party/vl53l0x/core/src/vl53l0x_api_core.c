@@ -667,12 +667,12 @@ static void cache_range_timing(VL53L0X_DEV Dev, const struct VL53L0X_range_timin
 		t->pre_period);
 	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, PreRangeTimeoutMicroSecs,
 		pre_timeout_us(Dev, t));
-	if (t->final_period) {
-		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod,
-			t->final_period);
-		VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs,
-			final_timeout_us(Dev, t, total));
-	}
+	/* An inactive final step has no effective integration time. Its
+	 * dormant total register can still contain an old pre-range count. */
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod,
+		t->final_period);
+	VL53L0X_SETDEVICESPECIFICPARAMETER(Dev, FinalRangeTimeoutMicroSecs,
+		t->final_period ? final_timeout_us(Dev, t, total) : 0);
 }
 
 /* Publish timing only after all register writes have succeeded. */
@@ -714,6 +714,8 @@ VL53L0X_Error get_sequence_step_timeout(VL53L0X_DEV Dev,
 		break;
 	case VL53L0X_SEQUENCESTEP_FINAL_RANGE:
 		status = VL53L0X_GetSequenceStepEnables(Dev, &steps);
+		if (status == VL53L0X_ERROR_NONE && !steps.FinalRangeOn)
+			return VL53L0X_ERROR_INVALID_PARAMS;
 		if (status == VL53L0X_ERROR_NONE)
 			status = read_range_timing(Dev, steps.PreRangeOn, 1, &t);
 		if (status == VL53L0X_ERROR_NONE)
@@ -948,10 +950,15 @@ VL53L0X_Error VL53L0X_set_vcsel_pulse_period(VL53L0X_DEV Dev,
 		VL53L0X_VcselPeriod type, uint8_t period)
 {
 	struct timing_change c = {0};
-	uint8_t phase = 0;
+	uint8_t phase = 0, vhv = 0;
+	VL53L0X_State state = PALDevDataGet(Dev, PalState);
 	uint8_t pre = type == VL53L0X_VCSEL_PERIOD_PRE_RANGE;
 	VL53L0X_Error status;
 
+	if (Dev->io_error)
+		return VL53L0X_ERROR_CONTROL_INTERFACE;
+	if (state != VL53L0X_STATE_IDLE && state != VL53L0X_STATE_ERROR)
+		return VL53L0X_ERROR_INVALID_COMMAND;
 	if ((!pre && type != VL53L0X_VCSEL_PERIOD_FINAL_RANGE) || period % 2 ||
 			(pre ? (period < 12 || period > 18) : (period < 8 || period > 14)))
 		return VL53L0X_ERROR_INVALID_PARAMS;
@@ -979,18 +986,11 @@ VL53L0X_Error VL53L0X_set_vcsel_pulse_period(VL53L0X_DEV Dev,
 		status = write_change(Dev, &c);
 	if (status != VL53L0X_ERROR_NONE)
 		return status;
-	status = VL53L0X_perform_phase_calibration(Dev, &phase, 0, 1);
-	/* On a polling or IRQ timeout the ST routine skips its normal stop
-	 * and sequence restore. Do not let a retry save calibration mode
-	 * (0x02) as the live sequence. Never retry a failed bus transfer. */
-	if (status == VL53L0X_ERROR_TIME_OUT ||
-			status == VL53L0X_ERROR_INTERRUPT_NOT_CLEARED) {
-		if (VL53L0X_WrByte(Dev, VL53L0X_REG_SYSRANGE_START, 0x00) ==
-				VL53L0X_ERROR_NONE)
-			(void)VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG,
-				PALDevDataGet(Dev, SequenceConfig));
-	}
-	return status;
+	/* The previous failure may have interrupted VHV, even when this
+	 * call only changes a pulse period. Recover both stages together. */
+	if (state == VL53L0X_STATE_ERROR)
+		return VL53L0X_perform_ref_calibration(Dev, &vhv, &phase, 0);
+	return VL53L0X_perform_phase_calibration(Dev, &phase, 0, 1);
 }
 
 VL53L0X_Error VL53L0X_get_vcsel_pulse_period(VL53L0X_DEV Dev,
@@ -1304,19 +1304,19 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	const uint32_t cAmbEffWidthDMax_ns	   = 7;
 	uint32_t dmaxCalRange_mm;
 	FixPoint1616_t dmaxCalSignalRateRtn_mcps;
-	FixPoint1616_t minSignalNeeded;
-	FixPoint1616_t minSignalNeeded_p1;
-	FixPoint1616_t minSignalNeeded_p2;
-	FixPoint1616_t minSignalNeeded_p3;
+	uint64_t minSignalNeeded;
+	uint64_t minSignalNeeded_p1;
+	uint64_t minSignalNeeded_p2;
+	uint64_t minSignalNeeded_p3;
 	FixPoint1616_t minSignalNeeded_p4;
 	FixPoint1616_t sigmaLimitTmp;
 	FixPoint1616_t sigmaEstSqTmp;
 	FixPoint1616_t signalLimitTmp;
-	FixPoint1616_t SignalAt0mm;
+	uint64_t SignalAt0mm;
 	FixPoint1616_t dmaxDark;
-	FixPoint1616_t dmaxAmbient;
-	FixPoint1616_t dmaxDarkTmp;
-	FixPoint1616_t sigmaEstP2Tmp;
+	uint64_t dmaxAmbient;
+	uint64_t dmaxDarkTmp;
+	uint64_t ambientWidth;
 	uint64_t signalRateTemp_mcps;
 
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
@@ -1329,8 +1329,8 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	dmaxCalSignalRateRtn_mcps =
 		PALDevDataGet(Dev, DmaxCalSignalRateRtnMegaCps);
 
-	/* uint32 * FixPoint1616 = FixPoint1616 */
-	SignalAt0mm = dmaxCalRange_mm * dmaxCalSignalRateRtn_mcps;
+	/* The calibrated rate is multiplied by the range twice. */
+	SignalAt0mm = (uint64_t)dmaxCalRange_mm * dmaxCalSignalRateRtn_mcps;
 
 	/* FixPoint1616 >> 8 = FixPoint2408 */
 	SignalAt0mm = (SignalAt0mm + 0x80) >> 8;
@@ -1350,13 +1350,17 @@ VL53L0X_Error VL53L0X_calc_dmax(
 		minSignalNeeded_p1 *= 3;
 
 		/* FixPoint2210 * FixPoint2210 = FixPoint1220 */
+		if (minSignalNeeded_p1 > UINT32_MAX) {
+			*pdmax_mm = 0;
+			return VL53L0X_ERROR_NONE;
+		}
 		minSignalNeeded_p1 *= minSignalNeeded_p1;
 
 		/* FixPoint1220 >> 16 = FixPoint2804 */
 		minSignalNeeded_p1 = (minSignalNeeded_p1 + 0x8000) >> 16;
 	}
 
-	minSignalNeeded_p2 = pwMult * sigmaEstimateP1;
+	minSignalNeeded_p2 = (uint64_t)pwMult * sigmaEstimateP1;
 
 	/* FixPoint1616 >> 16 =	 uint32 */
 	minSignalNeeded_p2 = (minSignalNeeded_p2 + 0x8000) >> 16;
@@ -1364,34 +1368,12 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	/* uint32 * uint32	=  uint32 */
 	minSignalNeeded_p2 *= minSignalNeeded_p2;
 
-	/* Check sigmaEstimateP2
-	 * If this value is too high there is not enough signal rate
-	 * to calculate dmax value so set a suitable value to ensure
-	 * a very small dmax.
-	 */
-	sigmaEstP2Tmp = (sigmaEstimateP2 + 0x8000) >> 16;
-	sigmaEstP2Tmp = (sigmaEstP2Tmp + cAmbEffWidthSigmaEst_ns/2)/
-		cAmbEffWidthSigmaEst_ns;
-	sigmaEstP2Tmp *= cAmbEffWidthDMax_ns;
-
-	if (sigmaEstP2Tmp > 0xffff) {
-		minSignalNeeded_p3 = 0xfff00000;
-	} else {
-
-		/* DMAX uses a different ambient width from sigma, so apply
-		 * correction.
-		 * Perform division before multiplication to prevent overflow.
-		 */
-		sigmaEstimateP2 = (sigmaEstimateP2 + cAmbEffWidthSigmaEst_ns/2)/
-			cAmbEffWidthSigmaEst_ns;
-		sigmaEstimateP2 *= cAmbEffWidthDMax_ns;
-
-		/* FixPoint1616 >> 16 = uint32 */
-		minSignalNeeded_p3 = (sigmaEstimateP2 + 0x8000) >> 16;
-
-		minSignalNeeded_p3 *= minSignalNeeded_p3;
-
-	}
+	/* Convert the ambient pulse width from 6 ns to 7 ns before
+	 * squaring. Even the rounded width can exceed 65535. */
+	ambientWidth = ((uint64_t)sigmaEstimateP2 + cAmbEffWidthSigmaEst_ns/2)
+		/ cAmbEffWidthSigmaEst_ns;
+	ambientWidth = (ambientWidth * cAmbEffWidthDMax_ns + 0x8000) >> 16;
+	minSignalNeeded_p3 = ambientWidth * ambientWidth;
 
 	/* FixPoint1814 / uint32 = FixPoint1814 */
 	sigmaLimitTmp = ((cSigmaLimit << 14) + 500) / 1000;
@@ -1423,7 +1405,7 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	minSignalNeeded += (peakVcselDuration_us/2);
 	minSignalNeeded /= peakVcselDuration_us;
 
-	/* uint32 << 14 = FixPoint1814 */
+	/* Keep this scale factor and the subsequent signal ratio wide. */
 	minSignalNeeded <<= 14;
 
 	/* FixPoint1814 / FixPoint1814 = uint32 */
@@ -1431,6 +1413,12 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	minSignalNeeded /= minSignalNeeded_p4;
 
 	/* FixPoint3200 * FixPoint2804 := FixPoint2804*/
+	if (minSignalNeeded_p1 &&
+		minSignalNeeded > (UINT64_MAX - 500) / minSignalNeeded_p1) {
+		/* A vanishing corrected signal gives no usable distance. */
+		*pdmax_mm = 0;
+		return VL53L0X_ERROR_NONE;
+	}
 	minSignalNeeded *= minSignalNeeded_p1;
 
 	/* Apply correction by dividing by 1000000.
@@ -1455,7 +1443,7 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	else
 		dmaxDarkTmp = 0;
 
-	dmaxDark = VL53L0X_isqrt(dmaxDarkTmp);
+	dmaxDark = isqrt64(dmaxDarkTmp);
 
 	/* FixPoint2408/FixPoint2408 = uint32 */
 	if (minSignalNeeded != 0)
@@ -1464,7 +1452,7 @@ VL53L0X_Error VL53L0X_calc_dmax(
 	else
 		dmaxAmbient = 0;
 
-	dmaxAmbient = VL53L0X_isqrt(dmaxAmbient);
+	dmaxAmbient = isqrt64(dmaxAmbient);
 
 	*pdmax_mm = dmaxDark;
 	if (dmaxDark > dmaxAmbient)
@@ -1506,7 +1494,7 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 	FixPoint1616_t sigmaEstimateP3;
 	FixPoint1616_t deltaT_ps;
 	FixPoint1616_t pwMult;
-	FixPoint1616_t sigmaEstRtn;
+	uint64_t sigmaEstRtn;
 	FixPoint1616_t sigmaEstimate;
 	FixPoint1616_t xTalkCorrection;
 	FixPoint1616_t ambientRate_kcps;
@@ -1728,6 +1716,8 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 		 * seconds (2997) Therefore to get mm/ns we have to divide by
 		 * 10000
 		 */
+		/* Weak signals can exceed 32 bits when scaling by the speed
+		 * of light. Clip only after the rounded conversion. */
 		sigmaEstRtn = (((sqrtResult_centi_ns+50)/100) /
 				sigmaEstimateP3);
 		sigmaEstRtn		 *= VL53L0X_SPEED_OF_LIGHT_IN_AIR;
@@ -1793,6 +1783,18 @@ VL53L0X_Error VL53L0X_calc_sigma_estimate(VL53L0X_DEV Dev,
 
 	LOG_FUNCTION_END(Status);
 	return Status;
+}
+
+/* Signal is Q16.16 MCPS, effective SPAD count is Q8.8. Saturate
+ * before narrowing in case a sub-unit SPAD count amplifies the rate. */
+FixPoint1616_t VL53L0X_signal_rate_per_spad(FixPoint1616_t signal,
+	uint16_t spads_q8)
+{
+	uint64_t rate;
+	if (!spads_q8)
+		return 0;
+	rate = ((uint64_t)signal << 8) / spads_q8;
+	return rate > UINT32_MAX ? UINT32_MAX : (FixPoint1616_t)rate;
 }
 
 VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
@@ -1870,7 +1872,8 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 			&SigmaEstimate,
 			&Dmax_mm);
 		if (Status == VL53L0X_ERROR_NONE)
-			pRangingMeasurementData->RangeDMaxMilliMeter = Dmax_mm;
+			pRangingMeasurementData->RangeDMaxMilliMeter =
+				Dmax_mm > UINT16_MAX ? UINT16_MAX : (uint16_t)Dmax_mm;
 
 		if (Status == VL53L0X_ERROR_NONE) {
 			Status = VL53L0X_GetLimitCheckValue(Dev,
@@ -1927,10 +1930,7 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 	}
 
 	/*
-	 * Check if Signal ref clip limit is enabled, if yes then do comparison
-	 * with limit value and put the result back into pPalRangeStatus.
-	 * EffectiveSpadRtnCount has a format 8.8
-	 * If (Return signal rate < (1.5 x Xtalk x number of Spads)) : FAIL
+	 * Compare the signal per effective SPAD to the ignore threshold.
 	 */
 	if (Status == VL53L0X_ERROR_NONE)
 		Status =  VL53L0X_GetLimitCheckEnable(Dev,
@@ -1940,13 +1940,8 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 	if ((RangeIgnoreThresholdLimitCheckEnable != 0) &&
 			(Status == VL53L0X_ERROR_NONE)) {
 
-		/* Compute the signal rate per spad */
-		if (EffectiveSpadRtnCount == 0) {
-			SignalRatePerSpad = 0;
-		} else {
-			SignalRatePerSpad = (FixPoint1616_t)((256 * SignalRate)
-				/ EffectiveSpadRtnCount);
-		}
+		SignalRatePerSpad = VL53L0X_signal_rate_per_spad(
+			SignalRate, EffectiveSpadRtnCount);
 
 		Status = VL53L0X_GetLimitCheckValue(Dev,
 				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD,
@@ -1990,7 +1985,7 @@ VL53L0X_Error VL53L0X_get_pal_range_status(VL53L0X_DEV Dev,
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status;
 	/* DMAX only relevant during range error */
-	if (*pPalRangeStatus == 0)
+	if (*pPalRangeStatus == 0 || !SigmaLimitCheckEnable)
 		pRangingMeasurementData->RangeDMaxMilliMeter = 0;
 
 	/* fill the Limit Check Status */

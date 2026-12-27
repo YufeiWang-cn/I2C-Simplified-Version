@@ -227,22 +227,244 @@ static void test_external_sequence(void)
     assert(DATA.CurrentParameters.MeasurementTimingBudgetMicroSeconds == 29944);
 }
 
-static void test_phase_timeout(void)
+static void blocked_sample(void)
 {
-    for (int irq = 0; irq <= 1; ++irq) {
+    VL53L0X_Reading reading = {123, 456};
+    VL53L0X_RangingMeasurementData_t result = {0};
+    unsigned io = transactions();
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_NOT_READY);
+    assert(ctx.ready && ctx.api_status == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+    assert(VL53L0X_PerformSingleMeasurement(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_StartMeasurement(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) ==
+           VL53L0X_ERROR_INVALID_COMMAND);
+    uint32_t count;
+    uint8_t aperture;
+    VL53L0X_Profile profile;
+    assert(VL53L0X_PerformRefSpadManagement(DEV, &count, &aperture) ==
+           VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_Offset(&ctx, 100, &profile) == VL53L0X_NOT_READY);
+    assert(VL53L0X_XTalk(&ctx, 600, &profile) == VL53L0X_NOT_READY);
+    assert(transactions() == io);
+}
+
+static void test_phase_recovery(void)
+{
+    static const int errors[] = {
+        VL53L0X_ERROR_RANGE_ERROR, VL53L0X_ERROR_TIME_OUT,
+        VL53L0X_ERROR_INTERRUPT_NOT_CLEARED
+    };
+    for (unsigned i = 0; i < 8; ++i) {
+        VL53L0X_VcselPeriod type = i < 4 ? PRE_CLOCK : FINAL_CLOCK;
+        unsigned pclk = (i < 4 ? 12 : 8) + 2 * (i % 4);
+        for (unsigned fault = 0; fault < 3; ++fault) {
+            boot();
+            sensor.range_error = fault == 0;
+            sensor.stuck = fault == 1;
+            sensor.stuck_irq = fault == 2;
+            assert(VL53L0X_SetVcselPulsePeriod(DEV, type, pclk) == errors[fault]);
+            assert(ctx.dev.io_error == 0 && REG(1) == 0xe8 && REG(0) == 0);
+            assert(DATA.PalState == VL53L0X_STATE_ERROR && DATA.SequenceConfig == 0xe8);
+            if (!sensor.stuck_irq)
+                assert(REG(0x13) == 0);
+            blocked_sample();
+            sensor.range_error = sensor.stuck = sensor.stuck_irq = 0;
+            unsigned vhv_before = sensor.vhv, phase_before = sensor.phase;
+            assert(VL53L0X_SetVcselPulsePeriod(DEV, type, pclk) == 0);
+            assert(sensor.vhv == vhv_before + 1 && sensor.phase == phase_before + 1);
+            assert(REG(1) == 0xe8 && DATA.SequenceConfig == 0xe8 && REG(0x13) == 0);
+            assert(DATA.PalState == VL53L0X_STATE_IDLE);
+            uint32_t actual;
+            assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(DEV, &actual) == 0);
+            assert(actual > 32000 && actual < 34000);
+            if (type == FINAL_CLOCK && pclk == 12)
+                assert(actual == 32953);
+            assert(TIMING.PreRangeTimeoutMicroSecs > 0 && TIMING.FinalRangeTimeoutMicroSecs > 0);
+            /* A return code alone cannot distinguish a fresh range from an
+             * accidental phase calibration in the register model. */
+            VL53L0X_Reading reading;
+            unsigned starts = sensor.starts, phase = sensor.phase;
+            assert(VL53L0X_Sample(&ctx, &reading) == 0);
+            assert(sensor.starts == starts + 1 && sensor.phase == phase);
+        }
+    }
+
+    /* A range error can coincide with an uncleared interrupt. Preserve
+     * the first error and never treat the previous result as a fresh IRQ. */
+    boot();
+    REG(1) = 0xa8;
+    sensor.range_error = sensor.stuck_irq = 1;
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == VL53L0X_ERROR_RANGE_ERROR);
+    assert(DATA.SequenceConfig == 0xa8 && REG(1) == 0xa8 && REG(0x13) == 0x0c);
+    unsigned phase = sensor.phase;
+    sensor.range_error = 0;
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == VL53L0X_ERROR_RANGE_ERROR);
+    assert(REG(1) == 0xa8 && sensor.phase == phase);
+    blocked_sample();
+    sensor.stuck_irq = 0;
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == 0);
+    assert(REG(1) == 0xa8 && sensor.phase == phase + 1);
+}
+
+static void test_reference_recovery(void)
+{
+    uint8_t vhv, phase;
+    VL53L0X_Reading reading;
+    boot();
+    sensor.range_error = 1;
+    assert(VL53L0X_PerformRefCalibration(DEV, &vhv, &phase) == VL53L0X_ERROR_RANGE_ERROR);
+    assert(REG(1) == 0xe8 && REG(0x13) == 0 && DATA.PalState == VL53L0X_STATE_ERROR);
+    unsigned io = transactions();
+    assert(VL53L0X_StaticInit(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_DataInit(DEV) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(transactions() == io && DATA.PalState == VL53L0X_STATE_ERROR);
+    assert(VL53L0X_StopMeasurement(DEV) == 0);
+    assert(VL53L0X_SetPowerMode(DEV, VL53L0X_POWERMODE_STANDBY_LEVEL1) ==
+           VL53L0X_ERROR_INVALID_COMMAND);
+    blocked_sample();
+    sensor.range_error = 0;
+    assert(VL53L0X_PerformRefCalibration(DEV, &vhv, &phase) == 0);
+    assert(REG(1) == 0xe8 && DATA.PalState == VL53L0X_STATE_IDLE);
+    unsigned starts = sensor.starts;
+    assert(VL53L0X_Sample(&ctx, &reading) == 0 && sensor.starts == starts + 1);
+
+    /* A period change must not unlock an incomplete VHV calibration
+     * by running phase alone. */
+    sensor.range_error = 1;
+    assert(VL53L0X_PerformRefCalibration(DEV, &vhv, &phase) == VL53L0X_ERROR_RANGE_ERROR);
+    sensor.range_error = 0;
+    unsigned vhv_before = sensor.vhv, phase_before = sensor.phase;
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == 0);
+    assert(sensor.vhv == vhv_before + 1 && sensor.phase == phase_before + 1);
+    assert(DATA.PalState == VL53L0X_STATE_IDLE && REG(1) == 0xe8);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0 && sensor.starts == starts + 2);
+}
+
+static void reject_calibration(void)
+{
+    uint8_t vhv, phase;
+    VL53L0X_Profile profile;
+    unsigned io = transactions(), start = REG(0);
+    assert(VL53L0X_PerformRefCalibration(DEV, &vhv, &phase) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(VL53L0X_Refresh(&ctx) == VL53L0X_NOT_READY);
+    assert(VL53L0X_Offset(&ctx, 100, &profile) == VL53L0X_NOT_READY);
+    assert(VL53L0X_XTalk(&ctx, 600, &profile) == VL53L0X_NOT_READY);
+    assert(transactions() == io && REG(0) == start && ctx.ready);
+}
+
+static void test_standby(void)
+{
+    VL53L0X_Reading reading;
+    boot();
+    assert(VL53L0X_SetXTalkCompensationRateMegaCps(DEV, 1093) == 0);
+    assert(VL53L0X_SetXTalkCompensationEnable(DEV, 1) == 0 && word(0x20) == 136);
+    assert(VL53L0X_SetPowerMode(DEV, VL53L0X_POWERMODE_STANDBY_LEVEL1) == 0);
+    blocked_sample();
+    reject_calibration();
+    assert(DATA.PalState == VL53L0X_STATE_STANDBY && word(0x20) == 136);
+    assert(DATA.CurrentParameters.XTalkCompensationEnable == 1);
+    assert(VL53L0X_SetPowerMode(DEV, VL53L0X_POWERMODE_IDLE_LEVEL1) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+}
+
+static void test_continuous_modes(void)
+{
+    const VL53L0X_DeviceModes modes[] = {
+        VL53L0X_DEVICEMODE_CONTINUOUS_RANGING,
+        VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING
+    };
+    for (unsigned i = 0; i < 2; ++i) {
+        VL53L0X_RangingMeasurementData_t result = {0};
+        VL53L0X_Reading reading;
         boot();
-        sensor.stuck = !irq;
-        sensor.stuck_irq = irq;
+        /* Seed the result registers. The single-shot fixture does not
+         * generate continuous samples or model oscillator cadence. */
+        assert(VL53L0X_Sample(&ctx, &reading) == 0);
+        assert(VL53L0X_SetInterMeasurementPeriodMilliSeconds(DEV, 100) == 0);
+        assert(VL53L0X_SetDeviceMode(DEV, modes[i]) == 0);
+        assert(VL53L0X_StartMeasurement(DEV) == 0 && DATA.PalState == VL53L0X_STATE_RUNNING);
+        reject_calibration();
+        assert(DATA.PalState == VL53L0X_STATE_RUNNING);
+        assert(VL53L0X_GetRangingMeasurementData(DEV, &result) == 0);
+        assert(result.RangeMilliMeter == reading.raw_mm);
+        assert(VL53L0X_StopMeasurement(DEV) == 0 && DATA.PalState == VL53L0X_STATE_IDLE);
+        assert(VL53L0X_SetWrapAroundCheckEnable(DEV, 0) == 0);
+        blocked_sample();
+        assert(DATA.CurrentParameters.DeviceMode == modes[i]);
+    }
+}
+
+static void test_cleanup_io(void)
+{
+    boot();
+    sensor.range_error = 1;
+    SensorModel before = sensor;
+    VL53L0X_Context saved = ctx;
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == VL53L0X_ERROR_RANGE_ERROR);
+    unsigned end = transactions();
+    /* Stop, assert and release IRQ clear, read IRQ status, restore sequence. */
+    for (unsigned n = end - 4; n <= end; ++n) {
+        sensor = before;
+        ctx = saved;
+        sensor.fail_at = n;
+        assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == VL53L0X_ERROR_RANGE_ERROR);
+        assert(ctx.dev.io_error == I2C_WYF_NACK && transactions() == n);
+        assert(DATA.PalState == VL53L0X_STATE_ERROR);
+        assert(VL53L0X_StaticInit(DEV) == VL53L0X_ERROR_CONTROL_INTERFACE);
+        uint8_t vhv, phase;
+        assert(VL53L0X_PerformRefCalibration(DEV, &vhv, &phase) ==
+               VL53L0X_ERROR_CONTROL_INTERFACE);
         assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) ==
-               (irq ? VL53L0X_ERROR_INTERRUPT_NOT_CLEARED : VL53L0X_ERROR_TIME_OUT));
-        assert(ctx.dev.io_error == 0 && REG(1) == 0xe8 && REG(0) == 0);
-        sensor.stuck = sensor.stuck_irq = 0;
+               VL53L0X_ERROR_CONTROL_INTERFACE);
+        VL53L0X_Reading reading = {123, 456};
+        assert(VL53L0X_Sample(&ctx, &reading) == I2C_WYF_NACK);
+        assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
+        assert(!ctx.ready && transactions() == n);
+    }
+    boot();
+    VL53L0X_Reading reading;
+    assert(VL53L0X_Sample(&ctx, &reading) == 0);
+}
+
+/* Different clock histories converge on identical dormant registers.
+ * Neither history may supply a stale integration time to Sigma. */
+static void test_inactive_final(void)
+{
+    SensorModel first = {0};
+    FixPoint1616_t sigma = 0;
+    for (unsigned n = 0; n < 2; ++n) {
+        boot();
+        assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, n ? 14 : 8) == 0);
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, n ? 39045 : 29842) == 0);
+        assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL, 0) == 0);
+        assert(!TIMING.FinalRangeVcselPulsePeriod && !TIMING.FinalRangeTimeoutMicroSecs);
+        blocked_sample();
+        assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, 33000) == 0);
         assert(VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12) == 0);
-        assert(REG(1) == 0xe8 && DATA.SequenceConfig == 0xe8);
+        FixPoint1616_t ms = 123;
+        assert(VL53L0X_GetSequenceStepTimeout(DEV, FINAL, &ms) == INVALID && ms == 123);
         uint32_t actual;
         assert(VL53L0X_GetMeasurementTimingBudgetMicroSeconds(DEV, &actual) == 0);
-        assert(actual > 32000 && actual < 34000);
-        assert(TIMING.PreRangeTimeoutMicroSecs > 0 && TIMING.FinalRangeTimeoutMicroSecs > 0);
+        assert(actual == 17029 && REG(1) == 0x68 && REG(0x70) == 5 && word(0x71) == 0x028a);
+        assert(!TIMING.FinalRangeVcselPulsePeriod && !TIMING.FinalRangeTimeoutMicroSecs);
+        if (!n)
+            first = sensor;
+        else
+            assert(!memcmp(first.regs, sensor.regs, sizeof first.regs));
+        sensor.distance_mm = 100;
+        sensor.signal = 32;
+        sensor.ambient = 53;
+        blocked_sample();
+        assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL, 1) == 0);
+        assert(TIMING.FinalRangeVcselPulsePeriod == 12 && TIMING.FinalRangeTimeoutMicroSecs == 15374);
+        VL53L0X_Reading reading;
+        assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 100);
+        if (!n)
+            sigma = DATA.SigmaEstimate;
+        else
+            assert(sigma != 0 && DATA.SigmaEstimate == sigma);
     }
 }
 
@@ -275,8 +497,14 @@ int main(void)
     test_period_grid();
     test_sequence_failure();
     test_external_sequence();
-    test_phase_timeout();
+    test_phase_recovery();
+    test_reference_recovery();
+    test_continuous_modes();
+    test_standby();
+    test_cleanup_io();
+    test_inactive_final();
     test_vcsel_io();
+    puts("PASS: 24 calibration retries, 5 cleanup NACKs and inactive final step");
     puts("PASS: direct final timeout, 9400 VCSEL switches, pre-range and phase I/O failures");
     return 0;
 }

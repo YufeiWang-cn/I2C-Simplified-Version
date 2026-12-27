@@ -89,6 +89,9 @@ int main(void)
                 xil_printf("sensor=%d invalid RangeStatus=%d\r\n", i, ctx->range_status);
             else {
                 report_failure(i, ctx, rc);
+                /* The library can leave a recoverable context ready.
+                 * This demo retires a failed channel until the next boot. */
+                ctx->ready = 0;
                 --active;
             }
         }

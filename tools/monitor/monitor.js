@@ -93,24 +93,33 @@ function setSensorState(id, sensor) {
     }
 }
 
-function showCalibration(status) {
+function beginCalibration() {
     startupFailure = null;
     startupChannels.clear();
     recording.beginRun();
     sensorStates.forEach((_, id) => setSensorState(id, {state: "waiting"}));
+}
+
+function showCalibration(status, line) {
+    beginCalibration();
     calibration = status;
     const complete = status.kind === "complete";
+    if (complete) {
+        // Keep the last usable result separate from the rolling UART log.
+        $("profile-line").textContent = line;
+        $("profile").hidden = false;
+    }
     const target = status.kind === "offset" ? "白靶偏移" : "灰靶串扰";
     $("calibration-title").textContent = complete ? "校准完成" : target + "校准中";
     $("calibration-detail").textContent = complete
-        ? "设备已输出 WYF_PROFILE。请保存参数，按校准流程重新编译并运行程序。"
+        ? "请从下方设备消息中另存 WYF_PROFILE，按校准流程重新编译并运行程序。"
         : `目标距离 ${status.mm} mm。请保持标靶和传感器静止，等待设备输出校准结果。`;
 }
 
 function accept(line) {
     const status = calibrationStatus(line);
     if (status) {
-        showCalibration(status);
+        showCalibration(status, line);
         return log(line);
     }
     // ranging/main.c emits startup results in sensor order, then this
@@ -126,6 +135,10 @@ function accept(line) {
     }
     const sample = recording.add(parseFrame(line));
     if (!sample) return log(line);
+    // A restart may splice the target prompt onto a partial measurement.
+    // These failures alone prove that the dual-channel run has ended.
+    if (sample.stage === "offset target" || sample.stage === "xtalk target")
+        beginCalibration();
     calibration = null;
     $("save").disabled = false;
     if (stopsProgram(sample)) {
@@ -205,6 +218,9 @@ function pause(value) {
 
 function reset() {
     session?.discardPartial();
+    $("profile-line").textContent = "";
+    $("profile").hidden = true;
+    if (calibration?.kind === "complete") calibration = null;
     if (!session) {
         calibration = null;
         startupFailure = null;

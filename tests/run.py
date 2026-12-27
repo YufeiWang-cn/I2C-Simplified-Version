@@ -57,10 +57,10 @@ def hardware_tests(args):
 
 def ranging_tests(cc, objects):
     """Rebuild the real app with the profile printed by its calibration mode."""
-    def run_app(name, *options):
+    def run_app(name, *options, app_options=()):
         obj = BUILD / (name + ".o")
         exe = BUILD / (name + (".exe" if os.name == "nt" else ""))
-        check(*cc, *options, "-Dmain=ranging_main", "-Dusleep=app_delay",
+        check(*cc, *options, *app_options, "-Dmain=ranging_main", "-Dusleep=app_delay",
               "-c", RANGING / "main.c", "-o", obj)
         check(*cc, *options, f"-I{RANGING}", FW_TESTS / "test_ranging_app.c",
               obj, *objects, "-o", exe)
@@ -93,6 +93,12 @@ def ranging_tests(cc, objects):
                  b"sensor=1 failed at filter configuration\r\n"):
         raise RuntimeError(f"Unexpected mixed startup diagnostics: {mixed!r}")
     print("PASS: duplicate AXI base, invalid median window and concurrent startup faults")
+    disabled = run_app("app_disabled", *dual, "-DTEST_DISABLED_CHANNEL",
+                       app_options=("-DVL53L0X_Sample=sample_with_disabled_channel",))
+    if (disabled.count(b"sensor=0 failed at ranging disabled (rc=-14, ST=-30)") != 1
+            or disabled.splitlines().count(b"1,300,300") != 13):
+        raise RuntimeError(f"Unexpected disabled channel diagnostics: {disabled!r}")
+    print("PASS: disabled ranging retires only the affected channel")
     trace = run_app("app_range", *dual)
     # The fixture checks the delay passed to usleep each round. The default
     # and a compound macro must both yield 100000 us and identical UART data.
@@ -144,6 +150,10 @@ def firmware_tests(sanitize):
         [mean, f"-DWYF_FILTER_WINDOW={median}?0:4", f"-DWYF_SAMPLE_GAP_MS={median}?5000000:100"],
         ["-DWYF_SAMPLE_GAP_MS=4294967", "-DWYF_FILTER_WINDOW=15", "-DWYF_EMA_PERMILLE=1000",
          "-DWYF_KALMAN_Q_MM2=65535", "-DWYF_KALMAN_R_MM2=65535"],
+        ["-DWYF_FILTER_MODE=VL53L0X_FILTER_OFF", "-DWYF_SAMPLE_GAP_MS=(5000000ULL*1000)/5000"],
+        ["-DWYF_FILTER_MODE=VL53L0X_FILTER_EMA", "-DWYF_EMA_PERMILLE=1000U/4"],
+        [mean, "-DWYF_MODE=WYF_OFFSET", f"-DWYF_OFFSET_MM={median}?3000:100"],
+        [mean, "-DWYF_MODE=WYF_XTALK", f"-DWYF_XTALK_MM={median}?3000:600", saved],
     ]
     for opts in valid:
         check(*cc, *opts, "-fsyntax-only", RANGING / "main.c")
@@ -163,7 +173,21 @@ def firmware_tests(sanitize):
         (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=0&600", saved], "WYF_XTALK_MM_out_of_range"),
         ([mean, f"-DWYF_MODE={median}?WYF_OFFSET:WYF_RANGE"], "WYF_MODE_mismatch"),
         ([mean, f"-DWYF_MODE={median}?WYF_RANGE:WYF_XTALK"], "WYF_MODE_mismatch"),
+        (["-DWYF_FILTER_MODE=1.5"], "WYF_FILTER_MODE"),
+        (["-DWYF_FILTER_MODE=-1"], "WYF_FILTER_MODE_out_of_range"),
+        (["-DWYF_FILTER_MODE=VL53L0X_FILTER_KALMAN+1"], "WYF_FILTER_MODE_out_of_range"),
+        (["-DWYF_SAMPLE_GAP_MS=(5000000U*1000U)/1000U"], "WYF_SAMPLE_GAP_MS_out_of_range"),
+        (["-DWYF_SAMPLE_GAP_MS=4294967295U+101U"], "WYF_SAMPLE_GAP_MS_out_of_range"),
     ]
+    # UINT32 arithmetic wraps to legal values before a final widening cast.
+    # Require the wide check to run in every configuration that consumes them.
+    for macro, value, extra in [
+        ("WYF_FILTER_MODE", 2, []), ("WYF_FILTER_WINDOW", 5, []), ("WYF_EMA_PERMILLE", 250, []),
+        ("WYF_KALMAN_Q_MM2", 4, []), ("WYF_KALMAN_R_MM2", 25, []),
+        ("WYF_OFFSET_MM", 100, ["-DWYF_MODE=WYF_OFFSET"]),
+        ("WYF_XTALK_MM", 600, ["-DWYF_MODE=WYF_XTALK", saved])
+    ]:
+        invalid.append(([f"-D{macro}=65536U*65536U+{value}U", *extra], macro + "_out_of_range"))
     for macro, good, bad in [
         ("WYF_FILTER_WINDOW", 5, 0), ("WYF_FILTER_WINDOW", 5, 16),
         ("WYF_SAMPLE_GAP_MS", 100, 5000000), ("WYF_EMA_PERMILLE", 250, 1001),

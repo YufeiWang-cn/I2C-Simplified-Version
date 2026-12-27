@@ -21,6 +21,24 @@ void xil_printf(const char *format, ...)
 #if (WYF_MODE) == WYF_RANGE
 static unsigned rounds;
 
+#ifdef TEST_DISABLED_CHANNEL
+#include "vl53l0x_api.h"
+
+/* Disable the final step on the first bus before its first conversion. */
+int sample_with_disabled_channel(VL53L0X_Context *ctx, VL53L0X_Reading *reading)
+{
+    static VL53L0X_Context *first;
+    if (!first) {
+        first = ctx;
+        assert(VL53L0X_SetSequenceStepEnable(&ctx->dev,
+            VL53L0X_SEQUENCESTEP_FINAL_RANGE, 0) == 0);
+    } else {
+        assert(ctx != first);
+    }
+    return VL53L0X_Sample(ctx, reading);
+}
+#endif
+
 void app_delay(unsigned int usec)
 {
     assert(usec == 100000U);
@@ -85,7 +103,11 @@ int main(void)
     sensor.distance_mm = 99;
     sensor_b.distance_mm = 300;
     assert(ranging_main() == 1); /* Stops only after both channels fail. */
+#ifdef TEST_DISABLED_CHANNEL
+    assert(rounds == 13 && !sensor.starts && sensor_b.starts == 13);
+#else
     assert(rounds == 13 && sensor.starts == 11 && sensor_b.starts == 13);
+#endif
 #endif
     return 0;
 }

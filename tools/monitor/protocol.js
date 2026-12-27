@@ -9,7 +9,7 @@ const initStages = new Set([
 ]);
 const stages = new Set([
     ...initStages, "configuration", "configuration (duplicate AXI base)", "filter configuration",
-    "clear range error", "range interrupt", "single range", "measure", "xtalk target", "offset target"
+    "clear range error", "range interrupt", "ranging disabled", "single range", "measure", "xtalk target", "offset target"
 ]);
 
 function sensorEvent(line) {
@@ -46,8 +46,16 @@ function calibrationStatus(line) {
     const target = /^(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
     if (target && +target[2] <= 2000)
         return {kind: target[1] === "White" ? "offset" : "xtalk", mm: +target[2]};
-    if (/^#define WYF_PROFILE \{ \d+, [01], -?\d+, \d+ \}$/.test(line))
-        return {kind: "complete"};
+    // Mirror valid_profile() in vl53l0x.c. The printed decimal tokens must
+    // also be safe to paste as C literals (no zero-prefixed octal values).
+    const profile = /^#define WYF_PROFILE \{ ([1-9]\d?), ([01]), (0|-?[1-9]\d{0,5}), (0|[1-9]\d{0,5}) \}$/.exec(line);
+    if (profile) {
+        const [, spads, aperture, offset, rate] = profile.map(Number);
+        if (spads >= 3 && spads <= (aperture ? 32 : 12) &&
+            offset >= -512000 && offset <= 511000 && offset % 250 === 0 &&
+            (rate === 0 || (rate >= 8 && rate < 524288)))
+            return {kind: "complete"};
+    }
     return null;
 }
 

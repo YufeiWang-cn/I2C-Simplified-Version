@@ -103,6 +103,14 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
         }
         lappend patterns $mask
     }
+    # Complementary bit positions can have opposite values in every
+    # mask above. A uniform word exposes a bit that tracks the inverse
+    # of another. Keep the final test word distinct from the snapshot.
+    if {$saved eq "00000000"} {
+        lappend patterns FFFFFFFF
+    } else {
+        lappend patterns 00000000
+    }
     set code [catch {
         foreach expected $patterns {
             i2c_wyf_debug::access $master $addr $expected

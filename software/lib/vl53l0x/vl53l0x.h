@@ -67,7 +67,9 @@ typedef struct {
 
 /* A NULL profile runs fresh SPAD management. Filter is initially OFF.
  * SetFilter resets the history. Sample only publishes valid measurements.
- * Five consecutive invalid ranges clear this sensor's filter history. */
+ * Five consecutive invalid ranges clear this sensor's filter history.
+ * A disabled final step or a failed calibration returns VL53L0X_NOT_READY
+ * without changing the output. Re-enable the step or reinitialize first. */
 int VL53L0X_Open(VL53L0X_Context *ctx, UINTPTR base, const VL53L0X_Profile *saved);
 int VL53L0X_SetFilter(VL53L0X_Context *ctx, const VL53L0X_FilterConfig *config);
 int VL53L0X_Sample(VL53L0X_Context *ctx, VL53L0X_Reading *out);

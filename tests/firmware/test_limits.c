@@ -11,6 +11,8 @@ static VL53L0X_Context ctx;
 #define MSRC VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC
 #define PRE VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE
 #define FINAL VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE
+#define IGNORE VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD
+#define SIGMA VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE
 #define SHARED_REG VL53L0X_REG_PRE_RANGE_MIN_COUNT_RATE_RTN_LIMIT
 #define FINAL_REG VL53L0X_REG_FINAL_RANGE_CONFIG_MIN_COUNT_RATE_RTN_LIMIT
 
@@ -145,11 +147,157 @@ static void test_event_count(void)
     }
 }
 
+static void test_signal_per_spad(void)
+{
+    /* At 256 MCPS the Q16.16 numerator times 256 exceeds 32 bits. */
+    static const struct {
+        uint16_t signal_q7, spads_q8;
+        uint32_t expected;
+    } cases[] = {
+        {1024, 8192, 16384}, {4095, 8192, 65520}, {4096, 8192, 65536},
+        {32767, 8192, 524272}, {32768, 8192, 524288}, {32769, 8192, 524304},
+        {36863, 8192, 589808}, {36864, 8192, 589824},
+        {4160, 8320, 65536}, /* 32.5 MCPS, 32.5 SPADs */
+        {32768, 0, 0}, {65535, 1, UINT32_MAX}
+    };
+    static const uint16_t mm = 300;
+    VL53L0X_Reading reading;
+    boot();
+    assert(VL53L0X_SetLimitCheckValue(DEV, IGNORE, 65536) == 0);
+    assert(VL53L0X_SetLimitCheckEnable(DEV, IGNORE, 1) == 0);
+    sensor.samples = &mm;
+    sensor.sample_count = 1;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        FixPoint1616_t current;
+        int failed = cases[i].expected < 65536;
+        sensor.starts = 0;
+        sensor.signal = cases[i].signal_q7;
+        sensor.sample_spads_q8 = &cases[i].spads_q8;
+        assert(VL53L0X_Sample(&ctx, &reading) == (failed ? VL53L0X_INVALID_RANGE : 0));
+        assert(status_of(IGNORE) == failed);
+        assert(ctx.dev.Data.LastRangeMeasure.RangeStatus == (failed ? 2 : 0));
+        assert(VL53L0X_GetLimitCheckCurrent(DEV, IGNORE, &current) == 0);
+        assert(current == cases[i].expected);
+        assert(VL53L0X_GetLimitCheckCurrent(DEV, FINAL, &current) == 0);
+        assert(current == (unsigned)sensor.signal * 512U);
+    }
+}
+
+static void test_weak_signal(void)
+{
+    VL53L0X_Reading reading;
+    unsigned count = 0;
+    for (unsigned cycle = 8; cycle <= 14; cycle += 2) {
+        boot();
+        assert(VL53L0X_SetVcselPulsePeriod(DEV, VL53L0X_VCSEL_PERIOD_FINAL_RANGE, cycle) == 0);
+        assert(VL53L0X_SetLimitCheckValue(DEV, FINAL, 512) == 0);
+        for (unsigned us = 20000; us <= 55000; us += 100) {
+            assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, us) == 0);
+            for (unsigned signal = 1; signal <= 4; ++signal) {
+                unsigned previous = 0;
+                sensor.signal = (uint16_t)signal;
+                for (unsigned light = 75 * signal; light <= 115 * signal; ++light) {
+                    sensor.ambient = (uint16_t)light;
+                    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+                    assert(ctx.dev.Data.LastRangeMeasure.RangeStatus == 1);
+                    assert(ctx.dev.Data.SigmaEstimate >= previous);
+                    previous = ctx.dev.Data.SigmaEstimate;
+                    ++count;
+                }
+            }
+        }
+    }
+    assert(count == 567216);
+    /* With a custom 25 mm limit, the old wrap at 4,310,177,508
+     * used to turn a saturated failure into a valid sample. */
+    boot();
+    assert(VL53L0X_SetVcselPulsePeriod(DEV, VL53L0X_VCSEL_PERIOD_FINAL_RANGE, 10) == 0);
+    assert(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(DEV, 20000) == 0);
+    assert(VL53L0X_SetLimitCheckValue(DEV, FINAL, 512) == 0);
+    assert(VL53L0X_SetLimitCheckValue(DEV, SIGMA, 25U << 16) == 0);
+    sensor.signal = 1;
+    for (sensor.ambient = 104; sensor.ambient <= 106; ++sensor.ambient) {
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+        assert(ctx.dev.Data.SigmaEstimate == 42960814U && status_of(SIGMA) == 1);
+    }
+}
+
+static void test_dmax(void)
+{
+    VL53L0X_Reading reading;
+    VL53L0X_RangingMeasurementData_t raw;
+    unsigned previous = UINT16_MAX;
+    boot();
+    sensor.signal = 32;
+    for (sensor.ambient = 128; sensor.ambient < 3800; ++sensor.ambient) {
+        assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+        unsigned mm = ctx.dev.Data.LastRangeMeasure.RangeDMaxMilliMeter;
+        assert(mm > 0 && mm <= previous);
+        if (sensor.ambient == 1755 || sensor.ambient == 1756)
+            assert(mm == 38);
+        if (sensor.ambient == 2995 || sensor.ambient == 2996)
+            assert(mm == 22);
+        previous = mm;
+    }
+    assert(VL53L0X_SetDmaxCalParameters(DEV, UINT16_MAX, UINT32_MAX) == 0);
+    assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_INVALID_RANGE);
+    assert(ctx.dev.Data.LastRangeMeasure.RangeDMaxMilliMeter == UINT16_MAX);
+    /* A reused output must not leak the previous DMax when Sigma is off. */
+    assert(VL53L0X_SetLimitCheckEnable(DEV, SIGMA, 0) == 0);
+    sensor.invalid = 1;
+    memset(&raw, 0xa5, sizeof raw);
+    assert(VL53L0X_PerformSingleRangingMeasurement(DEV, &raw) == 0);
+    assert(raw.RangeStatus == 2 && raw.RangeDMaxMilliMeter == 0);
+
+    /* A failed NVM read leaves the current calibration untouched. */
+    uint16_t range;
+    FixPoint1616_t rate;
+    assert(VL53L0X_SetDmaxCalParameters(DEV, 450, 65536) == 0);
+    ctx.dev.Data.DeviceSpecificParameters.ReadDataFromDeviceDone = 0;
+    sensor.fail_at = sensor.reads + sensor.writes + 1;
+    assert(VL53L0X_SetDmaxCalParameters(DEV, 0, 0) == VL53L0X_ERROR_CONTROL_INTERFACE);
+    assert(sensor.reads + sensor.writes == sensor.fail_at);
+    assert(VL53L0X_GetDmaxCalParameters(DEV, &range, &rate) == 0);
+    assert(range == 450 && rate == 65536);
+}
+
+static void test_snapshot(void)
+{
+    VL53L0X_DeviceParameters_t params;
+    unsigned transactions = 0;
+    for (unsigned fail = 0; fail <= transactions; ++fail) {
+        boot();
+        memset(&params, 0xa5, sizeof params);
+        assert(VL53L0X_GetDeviceParameters(DEV, &params) == 0);
+        assert(params.HistogramMode == VL53L0X_HISTOGRAMMODE_DISABLED);
+        assert(params.XTalkCompensationRangeMilliMeter == 0);
+        params.InterMeasurementPeriodMilliSeconds = 150;
+        params.LimitChecksValue[FINAL] = 65536;
+        params.LimitChecksValue[MSRC] = params.LimitChecksValue[PRE] = 131072;
+        params.LimitChecksEnable[MSRC] = 1;
+        params.LimitChecksEnable[PRE] = 0;
+        unsigned base = sensor.reads + sensor.writes;
+        if (!fail) {
+            assert(VL53L0X_SetDeviceParameters(DEV, &params) == 0);
+            transactions = sensor.reads + sensor.writes - base;
+            assert(transactions > 0);
+        } else {
+            sensor.fail_at = base + fail;
+            assert(VL53L0X_SetDeviceParameters(DEV, &params) == VL53L0X_ERROR_CONTROL_INTERFACE);
+            assert(sensor.reads + sensor.writes == sensor.fail_at);
+        }
+    }
+}
+
 int main(void)
 {
     test_shared_limits();
     test_encoding();
     test_event_count();
-    puts("PASS: shared thresholds, signal limit bounds, no-target status and long-budget Sigma");
+    test_signal_per_spad();
+    test_weak_signal();
+    test_dmax();
+    test_snapshot();
+    puts("PASS: shared thresholds, per-SPAD limits, snapshots, DMax and 567216 weak-signal cases");
     return 0;
 }

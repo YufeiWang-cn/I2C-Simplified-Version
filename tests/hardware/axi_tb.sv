@@ -126,7 +126,7 @@ module axi_tb;
         end
         // JTAG tests both polarities and distinguishes all 32 bit positions.
         // Stall both responses and verify the TX alias and untouched words.
-        for (integer pass = 0; pass < 8; pass++) begin
+        for (integer pass = 0; pass < 9; pass++) begin
             case (pass)
                 0: pattern = 32'habcd1234;
                 1: pattern = 32'h5432edcb;
@@ -135,6 +135,7 @@ module axi_tb;
                 4: pattern = 32'hf0f0f0f0;
                 5: pattern = 32'hff00ff00;
                 6: pattern = 32'hffff0000;
+                7: pattern = saved[0] == 0 ? 32'hffffffff : 32'h00000000;
                 default: pattern = saved[0];
             endcase
             fork

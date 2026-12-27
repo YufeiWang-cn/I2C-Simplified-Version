@@ -293,6 +293,19 @@ details p {
   margin: 12px 0;
 }
 
+#profile {
+  margin-top: 12px;
+  padding: 12px;
+  color: var(--mint);
+  background: #102b34;
+  border-radius: 8px;
+}
+
+#profile-line {
+  margin: 6px 0 0;
+  user-select: all;
+}
+
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

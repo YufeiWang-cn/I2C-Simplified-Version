@@ -164,9 +164,9 @@ proc run_hw_axi {name} {
             scan $::tx %x value
             set ::response [format %08X [expr {($value & ~$::mask) | $::forced}]]
         }
-        if {$::mode eq "coupled"} {
+        if {$::mode in {coupled inverted}} {
             scan $::tx %x value
-            set from [expr {($value >> $::source_bit) & 1}]
+            set from [expr {(($value >> $::source_bit) & 1) ^ ($::mode eq "inverted")}]
             set ::response [format %08X [expr {($value & ~$::mask) | ($from * $::mask)}]]
         }
         if {!$::writes} {
@@ -237,12 +237,12 @@ foreach {mode failure} {
     reused {AXI transaction cleanup failed*Delete timeout*may remain*}
     read_cleanup {Transport failure*AXI transaction cleanup failed*Delete timeout*may remain*}
     triple_fault {Transport failure*AXI transaction cleanup failed*Delete timeout*AXI TX0 restore failed*}
-    drop_restore {AXI TX0 restore failed: expected 12345678, got FFFF0000}
+    drop_restore {AXI TX0 restore failed: expected 12345678, got 00000000}
     failed_restore_write {AXI TX0 restore failed: Write timeout}
     failed_restore_read {AXI TX0 restore failed: Read timeout}
     double_fault {Transport failure*AXI TX0 restore failed: expected 12345678, got ABCD1234}
     uppercase {} lowercase {} wrong_version {Expected i2c_wyf v2.0*}
-    saved_first {} saved_second {} saved_mask {}
+    saved_first {} saved_second {} saved_mask {} saved_zero {} saved_ones {}
     mismatch {AXI readback mismatch*} unknown {Unexpected AXI data*}
     failed_read {Transport failure}
     drop_second {AXI readback mismatch: expected 5432EDCB, got ABCD1234*}
@@ -254,10 +254,13 @@ foreach {mode failure} {
         saved_first  {reset_case ABCD1234; set patterns {A55AA55A 5AA55AA5}}
         saved_second {reset_case 5432EDCB; set patterns {A55AA55A 5AA55AA5}}
         saved_mask   {reset_case FFFF0000}
+        saved_zero   {reset_case 00000000}
+        saved_ones   {reset_case FFFFFFFF}
         default {reset_case 12345678}
     }
     lappend patterns AAAAAAAA CCCCCCCC F0F0F0F0 FF00FF00
     if {$mode eq "saved_mask"} {lappend patterns 0000FFFF} else {lappend patterns FFFF0000}
+    if {$mode eq "saved_zero"} {lappend patterns FFFFFFFF} else {lappend patterns 00000000}
     set code [catch {i2c_wyf_hw_test $base} result options]
     check {$code == ($failure ne "")} "Unexpected result for $mode: $result"
     if {$code} {check {[string match $failure $result]} "Wrong error for $mode: $result"}
@@ -327,24 +330,30 @@ foreach original {FFFFFFFF 00000000} {
         check {[dict keys $txns] eq "unrelated"} "Stuck-bit test leaked a transaction"
     }
 }
-# Make destination=1 and source=0 initially. Copying that other bit
-# corrupts both snapshots and the final restore check identically.
-set mode coupled
-set pairs 0
-for {set bit 0} {$bit < 32} {incr bit} {
-    set mask [expr {1 << $bit}]
-    for {set source_bit 0} {$source_bit < 32} {incr source_bit} {
-        if {$bit == $source_bit} {continue}
-        incr pairs
-        reset_case [format %08X $mask]
-        set snapshot 00000000
-        set code [catch {i2c_wyf_hw_test $base} result]
-        check {$code == 1 && [string match "AXI readback mismatch*Reload TX0*" $result]} "Missed bit $bit following $source_bit"
-        check {$snapshot_reads == 2 && $restore_reads == 1 && $tx eq $snapshot} "Unexpected coupled restore"
-        check {[dict keys $txns] eq "unrelated"} "Coupled-bit test leaked a transaction"
+# Corrupt both snapshots in the same way. The tested word differs from
+# the saved value at the destination, whether it copies or inverts a bit.
+foreach mode {coupled inverted} {
+    set pairs 0
+    for {set bit 0} {$bit < 32} {incr bit} {
+        set mask [expr {1 << $bit}]
+        for {set source_bit 0} {$source_bit < 32} {incr source_bit} {
+            if {$bit == $source_bit} {continue}
+            incr pairs
+            if {$mode eq "coupled"} {
+                reset_case [format %08X $mask]
+                set snapshot 00000000
+            } else {
+                reset_case 00000000
+                set snapshot [format %08X $mask]
+            }
+            set code [catch {i2c_wyf_hw_test $base} result]
+            check {$code == 1 && [string match "AXI readback mismatch*Reload TX0*" $result]} "Missed $mode bit $bit from $source_bit"
+            check {$snapshot_reads == 2 && $restore_reads == 1 && $tx eq $snapshot} "Unexpected $mode restore"
+            check {[dict keys $txns] eq "unrelated"} "Transaction leaked in $mode"
+        }
     }
+    check {$pairs == 992} "Incomplete $mode TX0 bit-pair sweep"
 }
 rename clock {}
 rename system_clock clock
-check {$pairs == 992} "Incomplete TX0 bit-pair sweep"
-puts "PASS: Vivado example paths, BFM sources, $cases JTAG scenarios, 64 stuck bits and $pairs coupled TX0 bit pairs"
+puts "PASS: Vivado example paths, BFM sources, $cases JTAG scenarios, 64 stuck bits, 992 direct and 992 inverted TX0 bit pairs"
