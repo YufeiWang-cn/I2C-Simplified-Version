@@ -189,6 +189,107 @@ static void reject_live_timing(unsigned budget)
     assert(ctx.dev.Data.CurrentParameters.MeasurementTimingBudgetMicroSeconds == budget);
 }
 
+/* Exercise every setter input in PCLK, including odd periods and
+ * the boundaries just outside the phase tables. */
+static void check_vcsel_requests(VL53L0X_VcselPeriod type, unsigned first)
+{
+    for (unsigned pclk = 0; pclk <= UINT8_MAX; ++pclk) {
+        boot();
+        unsigned transactions = sensor.reads + sensor.writes;
+        int rc = VL53L0X_SetVcselPulsePeriod(DEV, type, (uint8_t)pclk);
+        if (pclk % 2 == 0 && pclk >= first && pclk <= first + 6) {
+            uint8_t actual;
+            assert(rc == 0 && VL53L0X_GetVcselPulsePeriod(DEV, type, &actual) == 0);
+            assert(actual == pclk);
+        } else {
+            assert(rc == VL53L0X_ERROR_INVALID_PARAMS);
+            assert(sensor.reads + sensor.writes == transactions);
+        }
+    }
+}
+
+/* Decode both register bytes independently of the driver's conversion.
+ * Out-of-range and wrapped high bytes must never select a timing plan. */
+static void test_vcsel_periods(void)
+{
+    static const struct {
+        VL53L0X_VcselPeriod type;
+        uint8_t reg, first;
+    } clocks[] = {
+        {VL53L0X_VCSEL_PERIOD_PRE_RANGE, 0x50, 5},
+        {VL53L0X_VCSEL_PERIOD_FINAL_RANGE, 0x70, 3}
+    };
+    VL53L0X_Reading reading;
+    for (unsigned i = 0; i < sizeof clocks / sizeof clocks[0]; ++i) {
+        VL53L0X_VcselPeriod type = clocks[i].type;
+        unsigned reg = clocks[i].reg, first = clocks[i].first;
+        check_vcsel_requests(type, 2 * (first + 1));
+        for (unsigned byte = 0; byte <= UINT8_MAX; ++byte) {
+            uint8_t period = 0xa5;
+            int valid = byte >= first && byte < first + 4;
+            sensor_reset();
+            sensor.corrupt_reg = (uint8_t)reg;
+            sensor.corrupt_value = (uint8_t)byte;
+            int rc = VL53L0X_Open(&ctx, SENSOR_BASE, NULL);
+            if (valid) {
+                assert(rc == 0 && ctx.ready);
+                assert(VL53L0X_GetVcselPulsePeriod(DEV, type, &period) == 0);
+                assert(period == 2 * (byte + 1));
+                assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 300);
+            } else {
+                assert(rc == VL53L0X_API_ERROR && !ctx.ready);
+                assert(ctx.api_status == VL53L0X_ERROR_INVALID_PARAMS);
+                assert(!sensor.vhv && !sensor.spad_samples && !sensor.starts);
+                assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_NOT_READY);
+            }
+
+            /* A direct read after a raw change must invalidate stale timing,
+             * even when the sequence-enable bits have not changed. */
+            boot();
+            uint8_t original = PAGE[reg];
+            assert(VL53L0X_WrByte(DEV, reg, (uint8_t)byte) == 0);
+            unsigned writes = sensor.writes;
+            period = 0xa5;
+            rc = VL53L0X_GetVcselPulsePeriod(DEV, type, &period);
+            if (valid) {
+                assert(rc == 0 && period == 2 * (byte + 1));
+                assert(VL53L0X_Sample(&ctx, &reading) == 0);
+                assert((i ? TIMING.FinalRangeVcselPulsePeriod :
+                        TIMING.PreRangeVcselPulsePeriod) == period);
+            } else {
+                assert(rc == VL53L0X_ERROR_INVALID_PARAMS && period == 0xa5);
+                reject_live_timing(33000);
+                assert(sensor.writes == writes);
+                assert(VL53L0X_WrByte(DEV, reg, original) == 0);
+                assert(VL53L0X_Sample(&ctx, &reading) == 0);
+            }
+        }
+
+        /* An external enable refreshes the active periods at the next
+         * start. Do not rely on a preceding GetVcselPulsePeriod call. */
+        boot();
+        uint8_t enabled, original = PAGE[reg];
+        assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 0) == 0);
+        assert(VL53L0X_WrByte(DEV, reg, first + 4) == 0);
+        assert(VL53L0X_WrByte(DEV, 1, 0xe8) == 0);
+        assert(VL53L0X_GetSequenceStepEnable(DEV, FINAL_STEP, &enabled) == 0 && enabled);
+        reject_live_timing(33000);
+        unsigned writes = sensor.writes;
+        assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 1) == VL53L0X_ERROR_INVALID_PARAMS);
+        assert(sensor.writes == writes);
+        assert(VL53L0X_WrByte(DEV, reg, original) == 0);
+        assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL_STEP, 1) == 0);
+        assert(VL53L0X_Sample(&ctx, &reading) == 0 && reading.raw_mm == 300);
+
+        /* The I/O fault takes priority over register decoding. */
+        sensor.fail_at = sensor.reads + sensor.writes + 1;
+        uint8_t period = 0xa5;
+        assert(VL53L0X_GetVcselPulsePeriod(DEV, type, &period) == VL53L0X_ERROR_CONTROL_INTERFACE);
+        assert(period == 0xa5 && DEV->io_error == I2C_WYF_NACK);
+    }
+    puts("PASS: 512 VCSEL requests, 512 readbacks at startup and after raw writes, external enable and NACKs");
+}
+
 /* While FINAL is disabled, removing PRE changes how its dormant timeout
  * will be interpreted. Compare raw reactivation with a deliberate replan. */
 static void test_restore_budget(void)
@@ -339,6 +440,7 @@ int main(void)
     test_period();
     test_batch();
     test_limit_controls();
+    test_vcsel_periods();
     test_restore_budget();
     test_short_integration();
     test_timeout_words();

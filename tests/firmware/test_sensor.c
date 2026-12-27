@@ -982,6 +982,48 @@ static void test_spad_map(void)
     }
 }
 
+static void test_spad_profiles(void)
+{
+    const VL53L0X_Profile old = {7, 0, 500, 1093};
+    static const struct { unsigned count, aperture; } maps[] = {
+        {8, 0}, {7, 1}, {8, 1}
+    };
+    for (unsigned i = 0; i < sizeof maps / sizeof maps[0]; ++i) {
+        VL53L0X_Context ctx;
+        VL53L0X_Profile out = {3, 0, 250, 8};
+        uint8_t expected[6];
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &old) == 0);
+        assert(VL53L0X_SetReferenceSpads(&ctx.dev, maps[i].count, maps[i].aperture) == 0);
+        assert(VL53L0X_Refresh(&ctx) == 0);
+        memcpy(expected, &sensor.regs[0][0xb0], sizeof expected);
+
+        /* The prior offset belongs to 7 non-aperture SPADs. Reject without
+         * touching compensation, taking a shot or replacing either profile. */
+        sensor.distance_mm = 560;
+        unsigned io = sensor.reads + sensor.writes;
+        assert(VL53L0X_XTalk(&ctx, 600, &out) == VL53L0X_NOT_READY);
+        assert(sensor.reads + sensor.writes == io && !sensor.starts);
+        assert(out.spads == 3 && !out.aperture && out.offset_um == 250 && out.xtalk_q16 == 8);
+        assert(ctx.profile.spads == 7 && !ctx.profile.aperture &&
+               ctx.profile.offset_um == 500 && ctx.profile.xtalk_q16 == 1093);
+
+        sensor.distance_mm = 97;
+        assert(VL53L0X_Offset(&ctx, 100, &out) == 0);
+        assert(out.spads == maps[i].count && out.aperture == maps[i].aperture);
+        assert(out.offset_um == 3000 && !out.xtalk_q16);
+        sensor.distance_mm = 560;
+        assert(VL53L0X_XTalk(&ctx, 600, &out) == 0);
+        assert(out.spads == maps[i].count && out.aperture == maps[i].aperture);
+        assert(out.offset_um == 3000 && out.xtalk_q16 == 1093);
+        sensor_reset();
+        assert(VL53L0X_Open(&ctx, BASE, &out) == 0);
+        assert(!memcmp(expected, &sensor.regs[0][0xb0], sizeof expected));
+        assert(word(0x28) == 12 && word(0x20) == (1093 >> 3));
+    }
+    puts("PASS: SPAD count, type and combined changes require a fresh offset and survive reboot");
+}
+
 static void test_restore_spads(void)
 {
     VL53L0X_Context ctx;
@@ -1438,6 +1480,7 @@ int main(void)
     test_reference_and_poll_limits();
     test_spad_map();
     test_restore_spads();
+    test_spad_profiles();
     test_invalid_timing();
     test_sigma();
     test_recovery();

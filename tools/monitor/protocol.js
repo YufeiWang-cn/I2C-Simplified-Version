@@ -40,15 +40,18 @@ function stopsProgram(frame) {
         frame.stage === "filter configuration");
 }
 
-// Older firmware did not start a calibration run with CRLF. A reset could
+const calibrationStart = "!WYF_CAL";
+
+// Older firmware did not start a calibration run with a marker. A reset could
 // join a complete prompt to the beginning of a sample or a saved profile.
 // Only recover the prompt, never accept a profile from the middle of a line.
 function interruptedOutput(prefix) {
     const text = prefix.replace(/\r$/, "");
+    if (/^[01]$/.test(text)) return true;
     if (/^[01],(?:\d{1,5},)?\d{0,5}$/.test(text))
         return text.split(",").every(value => Number(value) <= 65535);
     const header = "#define WYF_PROFILE { ";
-    if (header.startsWith(text)) return text.startsWith("#define ");
+    if (header.startsWith(text)) return text.length > 0;
     if (!text.startsWith(header)) return false;
     // The last separator, minus sign or closing brace may be incomplete.
     const fields = text.slice(header.length).replace(/, ?$|, -$| \}?$/, "");
@@ -58,6 +61,7 @@ function interruptedOutput(prefix) {
 // Calibration prints a target line and a profile instead of a sampling
 // header. Recognize those boundaries without adding synthetic CSV events.
 function calibrationStatus(line, pending) {
+    if (line === calibrationStart) return {kind: "starting"};
     const target = /(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
     if (target && +target[2] <= 2000 && (!target.index || interruptedOutput(line.slice(0, target.index))))
         return {kind: target[1] === "White" ? "offset" : "xtalk", mm: +target[2]};
@@ -106,12 +110,21 @@ function lineStream(accept) {
     function feed(text) {
         for (const ch of text) {
             if (ch === "\n") {
-                if (!discard && buffer.trim()) accept(buffer.trim());
+                // A reset may have interrupted any line, even one whose
+                // current digits look complete. Forward only the boot marker.
+                const line = buffer.trim();
+                if (line.endsWith(calibrationStart)) accept(calibrationStart);
+                else if (!discard && line) accept(line);
                 buffer = "";
                 discard = false;
-            } else if (buffer.length >= 512) {
-                discard = true;
-            } else if (!discard) buffer += ch;
+            } else {
+                if (buffer.length >= 512) {
+                    // Bound memory but keep possible marker prefixes.
+                    discard = true;
+                    buffer = buffer.slice(-calibrationStart.length);
+                }
+                buffer += ch;
+            }
         }
     }
     // A suffix can itself look like a sample. Skip it up to the next LF.

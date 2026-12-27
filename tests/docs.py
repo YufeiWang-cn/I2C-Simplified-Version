@@ -121,7 +121,7 @@ def check_revisions(version, history):
     assert f"`coreRevision` 为 {revision}" in current
     for tag, expected in (("v2.0.1", "2"), ("v2.0.3", "3"), ("v2.0.4", "4"),
                           ("v2.0.5", "5"), ("v2.0.6", "6"), ("v2.0.7", "7"),
-                          ("v2.0.8", "8"), ("v2.0.9", "8")):
+                          ("v2.0.8", "8"), ("v2.0.9", "8"), ("v2.0.10", "8")):
         section, = [s for s in sections if s.splitlines()[0].endswith(tag)]
         assert re.search(rf"`coreRevision` 为 `?{expected}\b", section), tag
         ref, = re.findall(rf"{re.escape(REPO)}/blob/([0-9a-f]{{40}})/{re.escape(manifest)}\)", section)
@@ -177,10 +177,21 @@ def main():
         assert "figures/phase-recovery.svg" in doc
         assert "figures/sigma-xtalk.svg" in doc
         assert "figures/final-restore.svg" in doc
+        assert "figures/uart-reset.svg" in doc
         assert "figures/monitor-invalid.png" in doc
         assert "figures/monitor-conflict.png" in doc
         assert "figures/monitor-profile.png" in doc
         assert "figures/monitor-calibration.png" in doc
+    # Keep the illustrated UART boundary tied to both ends of the wire.
+    marker, = re.findall(r'xil_printf\("(![A-Z_]+)\\r\\n"\);', read(RANGING / "main.c"))
+    assert f'const calibrationStart = "{marker}"' in read(MONITOR / "protocol.js")
+    reset = read("docs/figures/uart-reset.svg")
+    assert marker in reset and marker in read(MONITOR / "index.html")
+    for guide in (zh, en, read("docs/calibration.md"), read("docs/migration.md"),
+                  read("docs/verification.md")):
+        assert marker in guide and "figures/uart-reset.svg" in guide
+    for sample in ("0,300,300", "0,300,3"):
+        assert sample in reset and sample in read("tests/monitor/browser.test.cjs")
     # The chart reports the PRE-off budget sweep from the firmware test.
     timing = read("tests/firmware/test_parameters.c")
     chart = read("docs/figures/final-restore.svg")

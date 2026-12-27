@@ -1,15 +1,24 @@
 # 工程迁移
 
+## 从 v2.0.10 升级到 v2.0.11
+
+[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。RTL 和 BSP 驱动未变。硬件配置相同的工程可复用原比特流、XSA 和 BSP。
+
+1. 先导出 CSV，另存每颗模块的 `WYF_PROFILE` 或 `WYF_SECOND_PROFILE`，记录原有基地址和滤波设置。若曾在应用外手动变更参考 SPAD，请核实保存的映射，必要时重新校准。
+2. 同步替换 [ST 核心](../third_party/vl53l0x/core)、[测距库](../software/lib/vl53l0x)和[应用](../software/apps/ranging)。`vl53l0x_def.h` 增加了测量状态字段。合并本机配置，清理并重新编译所有依赖该头文件的对象、库和 ELF。给传感器复位后再运行。
+3. 替换整个 [tools/monitor](../tools/monitor) 后刷新，确认页眉显示 `v2.0.11`。自定义串口工具应识别[校准启动标记](figures/uart-reset.svg)并丢弃以 `!WYF_CAL` 结尾的整行。仅升级网页无法还原 v2.0.10 已用换行结束的残缺数字。采样行、参数行和 CSV 列保持不变。
+4. 直接调用 ST API 时，先读完所需的连续末帧并清中断，再改增益、时序或执行校准。校准结束后启动新测量并等待就绪。参考 SPAD 数量或类型变化后，按[校准指南](calibration.md#校准异常与测距恢复)重新标定。
+
+以下小节保留历史升级步骤。各节所列修订号对应当时的版本。跨版本升级请同时检查中间版本涉及的 RTL、驱动与目录变化。
+
 ## 从 v2.0.9 升级到 v2.0.10
 
-[IP 封装](../hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置相同的工程可以沿用比特流、XSA 和 BSP。使用本版软件时请一并更新 ST 头文件和源文件，再清理并重编库与 ELF。
+[IP 封装](https://github.com/YufeiWang-cn/I2C-Simplified-Version/blob/844c3bf7f76f67ec76f80739c1ad55434c90506d/hardware/ip/i2c_wyf/component.xml)的 `coreRevision` 为 8，接口仍为 `xilinx.com:user:i2c_wyf:2.0`。硬件配置相同的工程可以沿用比特流、XSA 和 BSP。使用本版软件时请一并更新 ST 头文件和源文件，再清理并重编库与 ELF。
 
 1. 备份每颗模块的校准参数、基地址和滤波设置。导出 CSV，另存 `WYF_PROFILE` 和 `WYF_SECOND_PROFILE`。
 2. 替换 [ST 核心](../third_party/vl53l0x/core)和[测距应用](../software/apps/ranging)，合并本机配置。在 Vitis 中确认 `board_config.h` 和 `board_value.h` 均已导入。复位传感器后再运行。
 3. 手动使用 ST API 时，检查 [Stop、清中断和 SPAD 写回](calibration.md#校准异常与测距恢复)的返回值。停机后如需保留连续末帧，请在清中断或重新启动之前读出。若曾直接改写序列，建议[显式启用最终步](figures/final-restore.svg)。
 4. 替换整个 [tools/monitor](../tools/monitor) 后刷新，确认页眉显示 `v2.0.10`。校准程序在启动时新增一个换行。自定义串口工具应忽略空行。参数行、测距行与 CSV 列不变。遇到[无效参数](figures/monitor-invalid.png)时，参数栏仍显示上一份有效结果。
-
-以下小节保留历史升级步骤。各节所列修订号对应当时的版本。跨版本升级请同时检查中间版本涉及的 RTL、驱动与目录变化。
 
 ## 从 v2.0.8 升级到 v2.0.9
 

@@ -86,7 +86,9 @@ int VL53L0X_RefreshReference(UINTPTR base);
 int VL53L0X_ReadSingle(UINTPTR base, u16 *mm);
 
 /* Explicit target-based operations. Save *out only on success. XTalk needs
- * a successful offset calibration, either this boot or via a saved profile. */
+ * a successful offset calibration with the active SPAD count and type.
+ * After changing either, refresh the reference and repeat Offset before
+ * XTalk. Offset publishes the active count and type only on success. */
 int VL53L0X_CalibrateOffset(UINTPTR base, u16 target_mm, VL53L0X_Profile *out);
 int VL53L0X_CalibrateXTalk(UINTPTR base, u16 target_mm, VL53L0X_Profile *out);
 

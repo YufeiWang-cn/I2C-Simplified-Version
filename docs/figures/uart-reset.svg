@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title description">
+<title id="title">复位打断一行数据，CSV 里应该留下几条测量？</title>
+<desc id="description">先收到完整采样 0,300,300，下一条相同采样在 0,300,3 之后断开。v2.0.10 校准程序发出的换行使残行变成 3 mm 的错误样本。v2.0.11 先发送 !WYF_CAL，再换行，监视器只保留已完整接收的 300 mm 样本。</desc>
+<style>
+text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#173655}
+.title{font-size:33px;font-weight:700}.small{font-size:18px;fill:#496480}
+.head{font-size:23px;font-weight:700}.mono,.value{font-family:Consolas,"DejaVu Sans Mono",monospace;font-weight:700}
+.mono{font-size:24px}.value{font-size:31px}.good{fill:#066f68}.bad{fill:#aa4118}.white{fill:#fff}
+</style>
+<rect width="1200" height="620" rx="22" fill="#f3f7fc"/>
+<text x="44" y="58" class="title">复位打断一行数据，CSV 里应该留下几条测量？</text>
+<text x="1156" y="56" text-anchor="end" class="small">UART　/　模拟串口回放</text>
+<rect x="44" y="93" width="1112" height="143" rx="16" fill="#173655"/>
+<text x="76" y="135" class="white">第一行已结束</text>
+<text x="76" y="191" class="mono white">0,300,300</text>
+<rect x="230" y="161" width="96" height="42" rx="7" fill="#376080"/>
+<text x="278" y="190" class="mono white" text-anchor="middle">CRLF</text>
+<path d="M365 181h60m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
+<text x="469" y="135" class="white">第二行只发了一部分</text>
+<text x="469" y="191" class="mono white">0,300,3</text>
+<path d="M594 154v55" stroke="#ffbb79" stroke-width="3" stroke-dasharray="6 4"/>
+<text x="606" y="191" class="mono" style="fill:#94acc5">00</text>
+<text x="675" y="190" style="fill:#ffcc98">复位，末尾两位未发出</text>
+<path d="M931 181h46m-11-11 11 11-11 11" fill="none" stroke="#88adc8" stroke-width="3"/>
+<text x="1124" y="189" text-anchor="end" class="white">启动校准</text>
+<rect x="44" y="260" width="544" height="267" rx="16" fill="#fff" stroke="#e7d4ca" stroke-width="2"/>
+<rect x="612" y="260" width="544" height="267" rx="16" fill="#fff" stroke="#bddedc" stroke-width="2"/>
+<text x="74" y="305" class="head">v2.0.10　直接换行</text>
+<text x="642" y="305" class="head">v2.0.11　先标记，再换行</text>
+<rect x="74" y="327" width="484" height="55" rx="8" fill="#fff1e8"/>
+<rect x="642" y="327" width="484" height="55" rx="8" fill="#e1f4ef"/>
+<text x="97" y="363" class="mono">0,300,3<tspan class="bad">\r\n</tspan></text>
+<text x="665" y="363" class="mono">0,300,3<tspan class="good">!WYF_CAL\r\n</tspan></text>
+<text x="74" y="425">残行恰好有三列，误记为有效距离。</text>
+<text x="642" y="425">监视器丢弃标记所在行，等待标靶提示。</text>
+<text x="74" y="489" class="bad head">2 条测量</text>
+<text x="558" y="490" text-anchor="end" class="value bad">300 mm, 3 mm</text>
+<text x="642" y="489" class="good head">1 条测量</text>
+<text x="1126" y="490" text-anchor="end" class="value good">300 mm</text>
+<text x="44" y="578" class="small">数据列依次为传感器编号、原始距离和滤波距离。图中比较滤波值，计数不含设备事件。</text>
+<text x="1156" y="578" text-anchor="end" class="small">\r\n 表示 CRLF</text>
+</svg>

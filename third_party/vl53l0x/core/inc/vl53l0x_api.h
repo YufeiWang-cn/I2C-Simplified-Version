@@ -602,13 +602,17 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetDeviceMode(VL53L0X_DEV Dev,
  * @brief  Sets the resolution of range measurements.
  * @par Function Description
  * Set resolution of range measurements to either 0.25mm if
- * fraction enabled or 1mm if not enabled.
+ * fraction enabled or 1mm if not enabled. Resolution is fixed while
+ * running. Changes after stopping apply to the next start. A retained
+ * result is decoded in the units captured when its acquisition began.
  *
  * @note This function Accesses the device
  *
  * @param   Dev               Device Handle
- * @param   Enable            Enable high resolution
+ * @param   Enable            1 for quarter mm, 0 for whole mm
  *
+ * @return  VL53L0X_ERROR_INVALID_COMMAND    Measurement running
+ * @return  VL53L0X_ERROR_INVALID_PARAMS     Enable is neither 0 nor 1
  * @return  VL53L0X_ERROR_NONE               Success
  * @return  "Other error code"              See ::VL53L0X_Error
  */
@@ -727,7 +731,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementTimingBudgetMicroSeconds(
  * @brief Gets the VCSEL pulse period.
  *
  * @par Function Description
- * This function retrieves the VCSEL pulse period for the given period type.
+ * Supported periods in PCLK are 12/14/16/18 for pre-range and 8/10/12/14
+ * for final range. An unsupported readback leaves the output unchanged.
+ * An invalid or changed active period requires a fresh timing check
+ * before starting the next measurement.
  *
  * @note This function Accesses the device
  *
@@ -735,8 +742,7 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementTimingBudgetMicroSeconds(
  * @param   VcselPeriodType          VCSEL period identifier (pre-range|final).
  * @param   pVCSELPulsePeriod        Pointer to VCSEL period value.
  * @return  VL53L0X_ERROR_NONE        Success
- * @return  VL53L0X_ERROR_INVALID_PARAMS  Error VcselPeriodType parameter not
- *                                       supported.
+ * @return  VL53L0X_ERROR_INVALID_PARAMS  Unsupported type or period.
  * @return  "Other error code"           See ::VL53L0X_Error
  */
 VL53L0X_API VL53L0X_Error VL53L0X_GetVcselPulsePeriod(VL53L0X_DEV Dev,
@@ -755,10 +761,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetVcselPulsePeriod(VL53L0X_DEV Dev,
  *
  * @param   Dev                       Device Handle
  * @param   VcselPeriodType	      VCSEL period identifier (pre-range|final).
- * @param   VCSELPulsePeriod          VCSEL period value
+ * @param   VCSELPulsePeriod          VCSEL period in PCLK, as listed in
+ *                                     VL53L0X_GetVcselPulsePeriod().
  * @return  VL53L0X_ERROR_NONE            Success
- * @return  VL53L0X_ERROR_INVALID_PARAMS  Error VcselPeriodType parameter not
- *                                       supported.
+ * @return  VL53L0X_ERROR_INVALID_PARAMS  Unsupported type or period.
  * @return  VL53L0X_ERROR_INVALID_COMMAND
  * Stop continuous acquisition and leave standby before reconfiguration.
  * @return  "Other error code"           See ::VL53L0X_Error
@@ -1545,8 +1551,11 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementRefSignal(VL53L0X_DEV Dev,
  * @brief Retrieve the measurements from device for a given setup
  *
  * @par Function Description
- * A pending single shot or continuous frame must be ready. A cancelled
- * result or a continuous frame already cleared returns INVALID_COMMAND.
+ * A pending single shot or continuous frame must be ready. A completed
+ * single remains readable until replaced. Calibration (including a phase
+ * calibration after changing the VCSEL period) replaces the result block.
+ * Internal calibration results, cancelled shots and acknowledged continuous
+ * frames return INVALID_COMMAND. Start a new measurement after calibration.
  * Check RangeStatus before using the returned distance. With software
  * crosstalk compensation a nonpositive residual signal or a result outside
  * the 16-bit range field is a signal failure (RangeStatus 2). Existing
@@ -1560,7 +1569,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetMeasurementRefSignal(VL53L0X_DEV Dev,
  *
  * @param   Dev                      Device Handle
  * @param   pRangingMeasurementData  Pointer to the data structure to fill up.
- * @return  VL53L0X_ERROR_INVALID_COMMAND  Final ranging is disabled or
+ * @return  VL53L0X_ERROR_INVALID_COMMAND  No readable ranging result,
+ *                                         final ranging is disabled or
  *                                         calibration must be repeated.
  * @return  VL53L0X_ERROR_NONE        Success
  * @return  "Other error code"       See ::VL53L0X_Error

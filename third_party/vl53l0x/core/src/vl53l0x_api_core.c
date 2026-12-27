@@ -936,6 +936,17 @@ VL53L0X_Error set_sequence_step_timeout(VL53L0X_DEV Dev,
 	return status;
 }
 
+/* Only these periods have corresponding phase settings. Apply the same
+ * limits to programming, power-on readback and externally restored timing. */
+static int valid_vcsel_period(VL53L0X_VcselPeriod type, uint8_t period)
+{
+	if (period % 2)
+		return 0;
+	if (type == VL53L0X_VCSEL_PERIOD_PRE_RANGE)
+		return period >= 12 && period <= 18;
+	return type == VL53L0X_VCSEL_PERIOD_FINAL_RANGE && period >= 8 && period <= 14;
+}
+
 /* The four supported periods are two PCLK apart. Preserve the ST phase
  * settings for each frequency, including the page-one calibration limit. */
 static VL53L0X_Error write_vcsel(VL53L0X_DEV Dev, uint8_t pre, uint8_t period)
@@ -989,8 +1000,7 @@ VL53L0X_Error VL53L0X_set_vcsel_pulse_period(VL53L0X_DEV Dev,
 		return VL53L0X_ERROR_CONTROL_INTERFACE;
 	if (state != VL53L0X_STATE_IDLE && state != VL53L0X_STATE_ERROR)
 		return VL53L0X_ERROR_INVALID_COMMAND;
-	if ((!pre && type != VL53L0X_VCSEL_PERIOD_FINAL_RANGE) || period % 2 ||
-			(pre ? (period < 12 || period > 18) : (period < 8 || period > 14)))
+	if (!valid_vcsel_period(type, period))
 		return VL53L0X_ERROR_INVALID_PARAMS;
 	status = load_change(Dev, &c);
 	if (status != VL53L0X_ERROR_NONE)
@@ -1024,36 +1034,39 @@ VL53L0X_Error VL53L0X_set_vcsel_pulse_period(VL53L0X_DEV Dev,
 }
 
 VL53L0X_Error VL53L0X_get_vcsel_pulse_period(VL53L0X_DEV Dev,
-	VL53L0X_VcselPeriod VcselPeriodType, uint8_t *pVCSELPulsePeriodPCLK)
+		VL53L0X_VcselPeriod type, uint8_t *period)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t vcsel_period_reg;
+	VL53L0X_Error status;
+	uint8_t reg, cached, value;
 
-	switch (VcselPeriodType) {
+	switch (type) {
 	case VL53L0X_VCSEL_PERIOD_PRE_RANGE:
-		Status = VL53L0X_RdByte(Dev,
-			VL53L0X_REG_PRE_RANGE_CONFIG_VCSEL_PERIOD,
-			&vcsel_period_reg);
-	break;
+		reg = VL53L0X_REG_PRE_RANGE_CONFIG_VCSEL_PERIOD;
+		cached = VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, PreRangeVcselPulsePeriod);
+		break;
 	case VL53L0X_VCSEL_PERIOD_FINAL_RANGE:
-		Status = VL53L0X_RdByte(Dev,
-			VL53L0X_REG_FINAL_RANGE_CONFIG_VCSEL_PERIOD,
-			&vcsel_period_reg);
-	break;
+		reg = VL53L0X_REG_FINAL_RANGE_CONFIG_VCSEL_PERIOD;
+		cached = VL53L0X_GETDEVICESPECIFICPARAMETER(Dev, FinalRangeVcselPulsePeriod);
+		break;
 	default:
-		Status = VL53L0X_ERROR_INVALID_PARAMS;
+		return VL53L0X_ERROR_INVALID_PARAMS;
 	}
 
-	if (Status != VL53L0X_ERROR_NONE)
-		return Status;
-	vcsel_period_reg = VL53L0X_decode_vcsel_period(vcsel_period_reg);
-	if (!vcsel_period_reg)
+	status = VL53L0X_RdByte(Dev, reg, &value);
+	if (status != VL53L0X_ERROR_NONE)
+		return status;
+	value = VL53L0X_decode_vcsel_period(value);
+	if (!valid_vcsel_period(type, value)) {
+		VL53L0X_invalidate_final_timing(Dev);
 		return VL53L0X_ERROR_INVALID_PARAMS;
-	*pVCSELPulsePeriodPCLK = vcsel_period_reg;
+	}
+	/* A different active clock also changes the duration of a valid
+	 * timeout. Recheck the whole budget before the next start. */
+	if (cached && cached != value)
+		VL53L0X_invalidate_final_timing(Dev);
+	*period = value;
 	return VL53L0X_ERROR_NONE;
 }
-
-
 
 /* A proposed sequence may differ from the live register. Check its
  * cost without writing it, then use the same timing plan when applying. */

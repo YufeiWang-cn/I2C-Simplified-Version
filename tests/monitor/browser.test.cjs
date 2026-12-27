@@ -628,12 +628,55 @@ async function testCalibrationRestart(page) {
     assert.match(await page.textContent("#calibration-detail"), /灰靶.*8–524287/);
     await receive(page, xtalk, "#profile-line", xtalk.trim());
 
-    // With the new separator even arbitrary interrupted text is isolated.
+    // Keep supporting the v2.0.10 blank separator after interrupted text.
     await receive(page, grey + "diagnostic\r\n" + white + offset, "#profile-line", offset.trim());
     await receive(page, "1,202,202\r\n", "#raw", "202");
     assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
         eventHeader, "1,1,200,200,0,,,,,", "2,1,201,201,0,resume,,,,", "3,1,202,202,0,resume,,,,"
     ]);
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+}
+
+async function testCalibrationBoundary(page) {
+    const marker = "!WYF_CAL\r\n";
+    const white = "White target at 100 mm. Keep still.\r\n";
+    const grey = "Grey target at 600 mm. Keep still.\r\n";
+    const offset = "#define WYF_PROFILE { 7, 0, 500, 0 }\r\n";
+    const xtalk = "#define WYF_PROFILE { 7, 0, 500, 1093 }\r\n";
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    await receive(page, "0,300,300\r\n0,300,3", "#raw", "300");
+    await page.evaluate(chunk => window.emitChunk(chunk), marker.slice(0, 3));
+    await receive(page, marker.slice(3), "#calibration-title", "正在初始化校准");
+    assert.equal(await page.textContent("#filtered"), "—");
+    await receive(page, grey + xtalk, "#profile-line", xtalk.trim());
+    assert.equal(await page.textContent("#count"), "1");
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        sampleHeader, "1,0,300,300,0"
+    ]);
+
+    // The marker cancels the previous target even if the new prompt is
+    // lost. It must leave the last good profile and completed samples alone.
+    await receive(page, white, "#calibration-title", "白靶偏移校准中");
+    await receive(page, "#define WYF_PRO" + marker, "#calibration-title", "正在初始化校准");
+    assert.equal(await page.textContent("#profile-line"), xtalk.trim());
+    await receive(page, xtalk, "#calibration-title", "校准完成");
+    await receive(page, "0,300,3\r\n", "#filtered", "3");
+    await receive(page, marker, "#calibration-title", "正在初始化校准");
+    const failure = "sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n";
+    await page.evaluate(text => window.emitChunk(text), failure);
+    await page.waitForSelector("#note[data-state=failed]");
+    assert(await page.isHidden("#calibration"));
+    assert.equal(await page.textContent("#count"), "2");
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, "1,0,300,300,0,,,,,", "2,0,300,3,0,resume,,,,", ",0,,,,failed,model ID,-3,-20,"
+    ]);
+
+    // Older builds without a marker can leave even a one-byte prefix.
+    await receive(page, grey + "#def" + white + offset, "#profile-line", offset.trim());
+    await receive(page, white + "0" + grey + xtalk, "#profile-line", xtalk.trim());
+    assert.equal(await page.textContent("#calibration-title"), "校准完成");
     await page.click("#connect");
     await page.waitForSelector("[data-type=offline]");
 }
@@ -693,6 +736,8 @@ async function main() {
         await testCalibrationSwitch(page);
         await testCalibrationMismatch(page);
         await testCalibrationRestart(page);
+        await testCalibrationBoundary(page);
+        console.log("PASS browser: interrupted sample, intact sample, calibration marker, early fault and legacy prefixes");
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
         console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, target mismatch, invalid rates, interrupted prompts, reconnect");

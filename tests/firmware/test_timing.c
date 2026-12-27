@@ -379,6 +379,131 @@ static void continuous_frame(uint16_t mm)
     REG(0x13) = 4;
 }
 
+static void test_fraction_switch(void)
+{
+    const VL53L0X_DeviceModes modes[] = {
+        VL53L0X_DEVICEMODE_CONTINUOUS_RANGING,
+        VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING,
+        VL53L0X_DEVICEMODE_SINGLE_RANGING
+    };
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        VL53L0X_RangingMeasurementData_t result = {0};
+        boot();
+        unsigned io = transactions();
+        for (unsigned value = 2; value <= 255; ++value)
+            assert(VL53L0X_SetRangeFractionEnable(DEV, value) == INVALID);
+        assert(transactions() == io && !REG(9) && !DATA.RangeFractionalEnable);
+        assert(!VL53L0X_SetInterMeasurementPeriodMilliSeconds(DEV, 100));
+        assert(!VL53L0X_SetDeviceMode(DEV, modes[mode]));
+        for (unsigned fraction = 0; fraction < 2; ++fraction) {
+            /* The same 550 register units mean 550 mm or 137.5 mm. */
+            assert(REG(9) == fraction);
+            if (modes[mode] == VL53L0X_DEVICEMODE_SINGLE_RANGING) {
+                sensor.distance_mm = 550;
+                assert(!VL53L0X_PerformSingleMeasurement(DEV));
+            } else {
+                assert(!VL53L0X_StartMeasurement(DEV));
+                continuous_frame(550);
+                io = transactions();
+                assert(VL53L0X_SetRangeFractionEnable(DEV, !fraction) ==
+                       VL53L0X_ERROR_INVALID_COMMAND);
+                assert(transactions() == io && REG(9) == fraction);
+                assert(!VL53L0X_StopMeasurement(DEV));
+            }
+            assert(!VL53L0X_SetRangeFractionEnable(DEV, !fraction));
+            assert(REG(9) == !fraction && word(0x1e) == 550 && REG(0x13) == 4);
+            assert(!VL53L0X_GetRangingMeasurementData(DEV, &result));
+            assert(!result.RangeStatus && result.RangeMilliMeter == (fraction ? 137 : 550));
+            assert(result.RangeFractionalPart == (fraction ? 128 : 0));
+            assert(!VL53L0X_ClearInterruptMask(DEV, 0));
+        }
+    }
+}
+
+static void no_public_result(void)
+{
+    VL53L0X_RangingMeasurementData_t result, before;
+    unsigned bursts = sensor.result_bursts;
+    memset(&result, 0xa5, sizeof result);
+    memcpy(&before, &result, sizeof result);
+    assert(VL53L0X_GetRangingMeasurementData(DEV, &result) ==
+           VL53L0X_ERROR_INVALID_COMMAND);
+    assert(!memcmp(&result, &before, sizeof result) && sensor.result_bursts == bursts);
+}
+
+static void test_calibration_results(void)
+{
+    VL53L0X_Reading reading;
+    VL53L0X_RangingMeasurementData_t result = {0};
+    uint8_t ready, vhv, phase, aperture;
+    uint32_t count;
+    int32_t offset;
+    FixPoint1616_t rate;
+
+    for (unsigned saved = 0; saved < 2; ++saved) {
+        const VL53L0X_Profile profile = {7, 0, 0, 0};
+        sensor_reset();
+        sensor.distance_mm = 420;
+        assert(!VL53L0X_Open(&ctx, SENSOR_BASE, saved ? &profile : NULL));
+        assert(!sensor.starts && word(0x1e) == 420);
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+        no_public_result();
+    }
+
+    /* A completed single can normally be read again after clearing its
+     * interrupt. Calibration replaces that result block with internal data. */
+    for (unsigned cal = 0; cal < 6; ++cal) {
+        boot();
+        sensor.distance_mm = 180;
+        assert(!VL53L0X_Sample(&ctx, &reading) && reading.raw_mm == 180);
+        assert(!VL53L0X_GetRangingMeasurementData(DEV, &result));
+        assert(result.RangeMilliMeter == 180);
+        sensor.distance_mm = 570;
+        switch (cal) {
+        case 0:
+            assert(!VL53L0X_PerformRefCalibration(DEV, &vhv, &phase));
+            break;
+        case 1:
+            assert(!VL53L0X_PerformRefSpadManagement(DEV, &count, &aperture));
+            break;
+        case 2:
+            assert(!VL53L0X_SetVcselPulsePeriod(DEV, FINAL_CLOCK, 12));
+            break;
+        case 3:
+            assert(!VL53L0X_PerformOffsetCalibration(DEV, 570U << 16, &offset));
+            break;
+        case 4:
+            assert(!VL53L0X_PerformXTalkCalibration(DEV, 600U << 16, &rate));
+            break;
+        case 5:
+            assert(VL53L0X_PerformXTalkCalibration(DEV, 570U << 16, &rate) ==
+                   VL53L0X_ERROR_RANGE_ERROR);
+            break;
+        }
+        assert(word(0x1e) == 570 && !REG(0x13));
+        assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+        no_public_result();
+        sensor.distance_mm = 222;
+        assert(!VL53L0X_Sample(&ctx, &reading) && reading.raw_mm == 222);
+    }
+
+    /* A timed-out calibration shot still belongs to the calibration if
+     * its ready IRQ arrives late. Require an explicit stop before reuse. */
+    boot();
+    sensor.stuck = 1;
+    assert(VL53L0X_PerformOffsetCalibration(DEV, 300U << 16, &offset) ==
+           VL53L0X_ERROR_TIME_OUT);
+    sensor.stuck = 0;
+    assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && !ready);
+    assert(!VL53L0X_GetMeasurementDataReady(DEV, &ready) && ready);
+    no_public_result();
+    assert(VL53L0X_ClearInterruptMask(DEV, 0) == VL53L0X_ERROR_INVALID_COMMAND);
+    assert(!VL53L0X_StopMeasurement(DEV));
+    no_public_result();
+    sensor.distance_mm = 333;
+    assert(!VL53L0X_Sample(&ctx, &reading) && reading.raw_mm == 333);
+}
+
 static void test_stop_history(void)
 {
     const int busy = VL53L0X_ERROR_INVALID_COMMAND;
@@ -745,6 +870,7 @@ static void test_single_pending(void)
     assert(VL53L0X_Sample(&ctx, &reading) == VL53L0X_NOT_READY);
     assert(reading.raw_mm == 123 && reading.filtered_mm == 456);
     assert(VL53L0X_SetDeviceParameters(DEV, &params) == busy);
+    assert(VL53L0X_SetRangeFractionEnable(DEV, 1) == busy);
     assert(VL53L0X_SetDeviceMode(DEV, VL53L0X_DEVICEMODE_CONTINUOUS_RANGING) == busy);
     assert(VL53L0X_SetSequenceStepEnable(DEV, FINAL, 0) == busy);
     assert(VL53L0X_SetSequenceStepTimeout(DEV, FINAL, 5U << 16) == busy);
@@ -852,6 +978,8 @@ int main(void)
     test_reference_recovery();
     test_continuous_modes();
     test_stop_history();
+    test_fraction_switch();
+    test_calibration_results();
     test_stop_faults();
     test_stop_io();
     test_standby();
@@ -863,6 +991,7 @@ int main(void)
     test_gpio_errors();
     test_single_pending();
     test_single_irq_recovery();
+    puts("PASS: 6 range-format switches, calibration results and late interrupts");
     puts("PASS: 20 single-to-continuous transitions, stop timeout and stuck IRQs");
     puts("PASS: single-shot IRQ recovery, unread result protection and stuck error bits");
     puts("PASS: external final enable, SPAD failures, all GPIO modes and pending single shots");

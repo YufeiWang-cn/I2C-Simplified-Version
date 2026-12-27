@@ -68,11 +68,12 @@ def ranging_tests(cc, objects):
         return subprocess.check_output([exe], timeout=15).replace(b"\r\r\n", b"\r\n")
 
     header = BUILD / "saved_profile.h"
+    marker = b"!WYF_CAL\r\n"
 
     def save_profile(output, prompt, expected):
-        # A board reset can interrupt a UART line. Check the leading separator
+        # A board reset can interrupt a UART line. Check the leading marker
         # as well as the complete prompt and the profile used for the next boot.
-        if output != b"\r\n" + prompt + b"\r\n" + expected + b"\r\n":
+        if output != marker + prompt + b"\r\n" + expected + b"\r\n":
             raise RuntimeError(f"Unexpected calibration: {output!r}")
         header.write_bytes(output.splitlines()[-1] + b"\n")
 
@@ -83,6 +84,11 @@ def ranging_tests(cc, objects):
                          "-DWYF_XTALK_MM=600"),
                  b"Grey target at 600 mm. Keep still.",
                  b"#define WYF_PROFILE { 7, 0, 500, 1093 }")
+    failed = run_app("app_calibration_failure", "-DWYF_MODE=WYF_OFFSET",
+                     "-DTEST_CALIBRATION_STARTUP_FAILURE")
+    if failed != marker + b"sensor=0 failed at model ID (rc=-3, ST=-20). Check setup and reset.\r\n":
+        raise RuntimeError(f"Unexpected calibration startup failure: {failed!r}")
+    print("PASS: UART calibration marker before both targets and early initialization failure")
     dual = ["-include", header, "-DWYF_SECOND_BASEADDR=0x40010000U"]
     # Match the two terminal messages handled by the serial monitor.
     duplicate = run_app("app_duplicate", "-DTEST_DUPLICATE_BASE",

@@ -422,6 +422,16 @@ typedef struct {
 
 } VL53L0X_DeviceSpecificParameters_t;
 
+/* Only a completed single shot is readable without a readiness check.
+ * A continuous frame belongs to its IRQ even after the device stops. */
+enum {
+	VL53L0X_RESULT_DISCARDED = 0,
+	VL53L0X_RESULT_CHECK_READY,
+	VL53L0X_RESULT_SINGLE_COMPLETE,
+	VL53L0X_RESULT_STOPPING,
+	VL53L0X_RESULT_CALIBRATION
+};
+
 /**
  * @struct VL53L0X_DevData_t
  *
@@ -465,6 +475,8 @@ typedef struct {
 	* e.g. 500 = 5.0ns */
 	uint8_t StopVariable;
 	/*!< StopVariable used during the stop sequence */
+	uint8_t ResultFractionalEnable;
+	/*!< Resolution of the current result, captured at measurement start. */
 	uint16_t targetRefRate;
 	/*!< Target Ambient Rate for Ref spad management */
 	FixPoint1616_t SigmaEstimate;

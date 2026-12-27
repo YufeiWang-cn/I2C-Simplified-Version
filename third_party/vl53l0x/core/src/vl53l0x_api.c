@@ -441,6 +441,8 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status;
 
+	PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_DISCARDED);
+
 	/* by default the I2C is running at 1V8 if you want to change it you
 	 * need to include this define at compilation level. */
 #ifdef USE_I2C_2V8
@@ -636,6 +638,7 @@ VL53L0X_Error VL53L0X_StaticInit(VL53L0X_DEV Dev)
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status;
 
+	PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_DISCARDED);
 	Status = VL53L0X_get_info_from_device(Dev, 1);
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status; /* Do not overwrite an NVM strobe timeout. */
@@ -1194,15 +1197,16 @@ VL53L0X_Error VL53L0X_GetDeviceMode(VL53L0X_DEV Dev,
 	return Status;
 }
 
-VL53L0X_Error VL53L0X_SetRangeFractionEnable(VL53L0X_DEV Dev,	uint8_t Enable)
+VL53L0X_Error VL53L0X_SetRangeFractionEnable(VL53L0X_DEV Dev, uint8_t Enable)
 {
-	if (single_pending(Dev))
-		return VL53L0X_ERROR_INVALID_COMMAND;
-
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
+	VL53L0X_Error Status;
 
 	LOG_FUNCTION_START("%d", (int)Enable);
 
+	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_RUNNING)
+		return VL53L0X_ERROR_INVALID_COMMAND;
+	if (Enable > 1)
+		return VL53L0X_ERROR_INVALID_PARAMS;
 	Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_RANGE_CONFIG, Enable);
 
 	if (Status == VL53L0X_ERROR_NONE)
@@ -2084,15 +2088,6 @@ static VL53L0X_Error ranging_status(VL53L0X_DEV Dev, uint8_t allow_running)
 	return VL53L0X_ERROR_NONE;
 }
 
-/* Only a completed single shot is readable without a readiness check.
- * A continuous frame belongs to its IRQ even after the device stops. */
-enum {
-	RESULT_DISCARDED = 0,
-	RESULT_CHECK_READY,
-	RESULT_SINGLE_COMPLETE,
-	RESULT_STOPPING
-};
-
 VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
@@ -2120,7 +2115,7 @@ VL53L0X_Error VL53L0X_PerformSingleMeasurement(VL53L0X_DEV Dev)
 		 * readable. A failed shot still needs its error IRQ cleared. */
 		if (DeviceMode == VL53L0X_DEVICEMODE_SINGLE_RANGING &&
 				Status == VL53L0X_ERROR_NONE) {
-			PALDevDataSet(Dev, RangeResultState, RESULT_SINGLE_COMPLETE);
+			PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_SINGLE_COMPLETE);
 			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 		}
 	}
@@ -2277,6 +2272,16 @@ static VL53L0X_Error clear_measurement_irq(VL53L0X_DEV Dev, int verify_ready)
 	return VL53L0X_ERROR_INTERRUPT_NOT_CLEARED;
 }
 
+/* A stopped stream can still own a readable frame. Keep the units that
+ * produced it even if the caller configures another resolution for later. */
+static void begin_range(VL53L0X_DEV Dev)
+{
+	PALDevDataSet(Dev, ResultFractionalEnable,
+		PALDevDataGet(Dev, RangeFractionalEnable));
+	PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_CHECK_READY);
+	PALDevDataSet(Dev, PalState, VL53L0X_STATE_RUNNING);
+}
+
 VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
@@ -2307,8 +2312,7 @@ VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 
 		Byte = StartStopByte;
 		if (Status == VL53L0X_ERROR_NONE) {
-			PALDevDataSet(Dev, PalState, VL53L0X_STATE_RUNNING);
-			PALDevDataSet(Dev, RangeResultState, RESULT_CHECK_READY);
+			begin_range(Dev);
 			/* Wait until start bit has been cleared */
 			for (LoopNb = 0; LoopNb < VL53L0X_DEFAULT_MAX_LOOP; ++LoopNb) {
 				Status = VL53L0X_RdByte(Dev,
@@ -2334,10 +2338,8 @@ VL53L0X_Error VL53L0X_StartMeasurement(VL53L0X_DEV Dev)
 				DeviceMode == VL53L0X_DEVICEMODE_CONTINUOUS_RANGING ?
 				VL53L0X_REG_SYSRANGE_MODE_BACKTOBACK :
 				VL53L0X_REG_SYSRANGE_MODE_TIMED);
-		if (Status == VL53L0X_ERROR_NONE) {
-			PALDevDataSet(Dev, RangeResultState, RESULT_CHECK_READY);
-			PALDevDataSet(Dev, PalState, VL53L0X_STATE_RUNNING);
-		}
+		if (Status == VL53L0X_ERROR_NONE)
+			begin_range(Dev);
 		break;
 	default:
 		/* Selected mode not supported */
@@ -2357,7 +2359,7 @@ VL53L0X_Error VL53L0X_StopMeasurement(VL53L0X_DEV Dev)
 	LOG_FUNCTION_START("");
 
 	if (running)
-		PALDevDataSet(Dev, RangeResultState, RESULT_STOPPING);
+		PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_STOPPING);
 
 	Status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSRANGE_START,
 	VL53L0X_REG_SYSRANGE_MODE_SINGLESHOT);
@@ -2392,10 +2394,10 @@ VL53L0X_Error VL53L0X_StopMeasurement(VL53L0X_DEV Dev)
 			Status = VL53L0X_GetInterruptMaskStatus(Dev, &mask);
 		}
 		if (cancel || Status == VL53L0X_ERROR_RANGE_ERROR) {
-			PALDevDataSet(Dev, RangeResultState, RESULT_DISCARDED);
+			PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_DISCARDED);
 			Status = clear_measurement_irq(Dev, 1);
 		} else if (Status == VL53L0X_ERROR_NONE) {
-			PALDevDataSet(Dev, RangeResultState, RESULT_CHECK_READY);
+			PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_CHECK_READY);
 		}
 		if (Status == VL53L0X_ERROR_NONE)
 			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
@@ -2491,16 +2493,15 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 	if (Status != VL53L0X_ERROR_NONE)
 		return Status;
 
-	if (PALDevDataGet(Dev, RangeResultState) == RESULT_DISCARDED ||
-			PALDevDataGet(Dev, RangeResultState) == RESULT_STOPPING)
-		return VL53L0X_ERROR_INVALID_COMMAND;
-	if (PALDevDataGet(Dev, RangeResultState) == RESULT_CHECK_READY) {
+	if (PALDevDataGet(Dev, RangeResultState) == VL53L0X_RESULT_CHECK_READY) {
 		uint8_t ready;
 		Status = VL53L0X_GetMeasurementDataReady(Dev, &ready);
 		if (Status != VL53L0X_ERROR_NONE)
 			return Status;
 		if (!ready)
 			return VL53L0X_ERROR_INVALID_COMMAND;
+	} else if (PALDevDataGet(Dev, RangeResultState) != VL53L0X_RESULT_SINGLE_COMPLETE) {
+		return VL53L0X_ERROR_INVALID_COMMAND;
 	}
 
 	/* Read the 12-byte result block (0x14 through 0x1f) in one burst. */
@@ -2536,9 +2537,7 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 		LinearityCorrectiveGain = PALDevDataGet(Dev,
 			LinearityCorrectiveGain);
 
-		/* Get ranging configuration */
-		RangeFractionalEnable = PALDevDataGet(Dev,
-			RangeFractionalEnable);
+		RangeFractionalEnable = PALDevDataGet(Dev, ResultFractionalEnable);
 
 		if (LinearityCorrectiveGain != 1000) {
 
@@ -2612,7 +2611,7 @@ VL53L0X_Error VL53L0X_GetRangingMeasurementData(VL53L0X_DEV Dev,
 
 		PALDevDataSet(Dev, LastRangeMeasure, LastRangeDataBuffer);
 		if (single_pending(Dev)) {
-			PALDevDataSet(Dev, RangeResultState, RESULT_SINGLE_COMPLETE);
+			PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_SINGLE_COMPLETE);
 			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 		}
 	}
@@ -2989,12 +2988,12 @@ VL53L0X_Error VL53L0X_ClearInterruptMask(VL53L0X_DEV Dev, uint32_t InterruptMask
 
 	/* A stop timeout requires a completed stop or a reset. */
 	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_RUNNING &&
-			PALDevDataGet(Dev, RangeResultState) == RESULT_STOPPING)
+			PALDevDataGet(Dev, RangeResultState) == VL53L0X_RESULT_STOPPING)
 		return VL53L0X_ERROR_INVALID_COMMAND;
 
 	/* A normal one-shot owns its ready indication until the data are
 	 * read. Only an error may be acknowledged in place of that read. */
-	if (pending && PALDevDataGet(Dev, RangeResultState) != RESULT_DISCARDED) {
+	if (pending && PALDevDataGet(Dev, RangeResultState) != VL53L0X_RESULT_DISCARDED) {
 		uint32_t interrupt;
 		Status = VL53L0X_GetInterruptMaskStatus(Dev, &interrupt);
 		if (Status == VL53L0X_ERROR_NONE)
@@ -3005,13 +3004,13 @@ VL53L0X_Error VL53L0X_ClearInterruptMask(VL53L0X_DEV Dev, uint32_t InterruptMask
 
 	Status = clear_measurement_irq(Dev, pending ||
 		(PALDevDataGet(Dev, PalState) == VL53L0X_STATE_IDLE &&
-		 PALDevDataGet(Dev, RangeResultState) == RESULT_CHECK_READY));
+		 PALDevDataGet(Dev, RangeResultState) == VL53L0X_RESULT_CHECK_READY));
 	if (Status == VL53L0X_ERROR_NONE) {
 		if (pending)
 			PALDevDataSet(Dev, PalState, VL53L0X_STATE_IDLE);
 		if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_IDLE &&
-				PALDevDataGet(Dev, RangeResultState) == RESULT_CHECK_READY)
-			PALDevDataSet(Dev, RangeResultState, RESULT_DISCARDED);
+				PALDevDataGet(Dev, RangeResultState) == VL53L0X_RESULT_CHECK_READY)
+			PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_DISCARDED);
 	}
 
 	LOG_FUNCTION_END(Status);

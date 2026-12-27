@@ -219,7 +219,18 @@ static int calibrate(VL53L0X_Context *ctx, u16 mm, VL53L0X_Profile *out, int xta
         !ctx->dev.Data.DeviceSpecificParameters.FinalRangeTimeoutMicroSecs))
         return VL53L0X_NOT_READY;
 
+    /* A direct SetReferenceSpads or SPAD search can change the active map
+     * independently of the last exported profile. Never pair that map with
+     * an offset measured on a different group or count. */
     VL53L0X_Profile next = ctx->profile;
+    CALL("SPAD management", VL53L0X_GetReferenceSpads(&ctx->dev,
+         &next.spads, &next.aperture));
+    if (!valid_spads(&next))
+        return failed(ctx, VL53L0X_CAL_FAILED);
+    if (xtalk && (next.spads != ctx->profile.spads ||
+                  next.aperture != ctx->profile.aperture))
+        return VL53L0X_NOT_READY;
+
     /* Replacing an offset always invalidates a previous crosstalk result. */
     CALL("disable xtalk", VL53L0X_SetXTalkCompensationEnable(&ctx->dev, 0));
     next.xtalk_q16 = 0;

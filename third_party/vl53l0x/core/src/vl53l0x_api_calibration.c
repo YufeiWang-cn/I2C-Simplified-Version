@@ -74,6 +74,18 @@ struct calibration_sums {
 	uint8_t complete;
 };
 
+/* The same result registers serve normal ranging and calibration. Retire
+ * every internal shot, including a failed one whose IRQ may arrive later.
+ * Leave PalState and the interrupt alone for normal error recovery. */
+static VL53L0X_Error calibration_shot(VL53L0X_DEV Dev,
+		VL53L0X_RangingMeasurementData_t *result)
+{
+	VL53L0X_Error status = VL53L0X_PerformSingleRangingMeasurement(Dev, result);
+
+	PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_CALIBRATION);
+	return status;
+}
+
 static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 		struct calibration_sums *sum)
 {
@@ -85,8 +97,7 @@ static VL53L0X_Error collect_calibration(VL53L0X_DEV Dev,
 	int i, count = 0, twice_median;
 
 	for (i = 0; i < CAL_SHOTS; ++i) {
-		VL53L0X_Error status = VL53L0X_PerformSingleRangingMeasurement(
-			Dev, &result);
+		VL53L0X_Error status = calibration_shot(Dev, &result);
 		int pos;
 
 		if (status != VL53L0X_ERROR_NONE)
@@ -545,8 +556,7 @@ VL53L0X_Error perform_ref_signal_measurement(VL53L0X_DEV Dev,
 			VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG, 0xC0);
 
 	if (status == VL53L0X_ERROR_NONE)
-		status = VL53L0X_PerformSingleRangingMeasurement(Dev,
-				&rangingMeasurementData);
+		status = calibration_shot(Dev, &rangingMeasurementData);
 
 	if (status == VL53L0X_ERROR_NONE)
 		status = VL53L0X_WrByte(Dev, 0xFF, 0x01);
@@ -925,6 +935,8 @@ VL53L0X_Error VL53L0X_perform_single_ref_calibration(VL53L0X_DEV Dev,
 {
 	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
 
+	/* VHV and phase calibration write the result block directly. */
+	PALDevDataSet(Dev, RangeResultState, VL53L0X_RESULT_CALIBRATION);
 	if (PALDevDataGet(Dev, PalState) == VL53L0X_STATE_ERROR)
 		Status = clear_ref_interrupt(Dev);
 

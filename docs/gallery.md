@@ -44,6 +44,10 @@
 
 ![串口预期输出，距离仅为示例](figures/serial.svg)
 
+![校准启动时，监视器保留完整样本并丢弃复位截断的数字](figures/uart-reset.svg)
+
+[固件](../software/apps/ranging/main.c)在初始化前发送 `!WYF_CAL`。图中两列使用同一条截断输入，结果由[串口协议回归](../tests/monitor/protocol.test.js)和[浏览器导出测试](../tests/monitor/browser.test.cjs)核对。
+
 ![PC 本地监视器的模拟双传感器数据](figures/monitor.png)
 
 [运行监视器](../README.md#实时曲线与导出)可查看演示数据，或经 USB 串口采集开发板输出。示例图片使用模拟数据。

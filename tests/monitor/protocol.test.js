@@ -44,12 +44,14 @@ assert.deepEqual(calibrationStatus("White target at 100 mm. Keep still.", grey),
 const whitePrompt = "White target at 100 mm. Keep still.";
 const greyPrompt = "Grey target at 600 mm. Keep still.";
 const saved = "#define WYF_PROFILE { 7, 0, -500, 1093 }\r";
-for (let end = "#define ".length; end <= saved.length; ++end)
+for (let end = 1; end <= saved.length; ++end)
     assert.deepEqual(calibrationStatus(saved.slice(0, end) + whitePrompt, grey), white);
-const sample = "1,200,201\r";
-for (let end = 2; end <= sample.length; ++end)
-    assert.deepEqual(calibrationStatus(sample.slice(0, end) + greyPrompt, white), grey);
-for (const prefix of ["garbage", "x1,20", "2,20", "1,65536", "1,,20", "0,1,1,", "#define OTHER "])
+for (const sample of ["0,300,300\r", "1,200,201\r"]) {
+    for (let end = 1; end <= sample.length; ++end)
+        assert.deepEqual(calibrationStatus(sample.slice(0, end) + greyPrompt, white), grey);
+}
+for (const prefix of ["garbage", "2", "00", "x1,20", "2,20", "1,65536", "1,,20", "0,1,1,",
+                      "x#", "#deF", "#def ", "#define OTHER "])
     assert.equal(calibrationStatus(prefix + whitePrompt, grey), null);
 assert.deepEqual(calibrationStatus("#define WYF_PROFILE { noise " + whitePrompt, grey),
                  {...grey, invalid:true});
@@ -92,6 +94,41 @@ stream("1,1,1\r\n0,2,2\r\n");
 stream.discardPartial();
 stream("1,3,3\n");
 assert.deepEqual(lines, ["0,2,2", "1,3,3"]);
+
+// An interrupted final field may already be a valid number. Sweep every
+// byte boundary through CRLF, including an intact final record and a
+// completely missing one. Feed the marker itself one byte at a time.
+const marker = "!WYF_CAL";
+assert.deepEqual(calibrationStatus(marker, grey), {kind:"starting"});
+assert.equal(calibrationStatus(marker + "x", grey), null);
+for (const sample of ["0,300,300\r\n", "1,65535,65535\r\n"]) {
+    for (let end = 0; end <= sample.length; ++end) {
+        const recording = createRecording();
+        const received = [];
+        const stream = lineStream(line => {
+            received.push(line);
+            recording.add(parseFrame(line));
+        });
+        stream("0,300,3\r\n" + sample.slice(0, end));
+        for (const byte of marker + "\r\n") stream(byte);
+        stream(greyPrompt + "\r\n");
+        const intact = end === sample.length;
+        const kept = intact ? ["0,300,3", sample.trim()] : ["0,300,3"];
+        assert.deepEqual(received, [...kept, marker, greyPrompt]);
+        assert.equal(recording.rows().length, kept.length);
+        assert.deepEqual(toCsv(recording.rows()).split("\r\n"), [
+            "sequence,sensor,raw_mm,filtered_mm,range_status",
+            ...kept.map((line, i) => (i + 1) + "," + line + ",0"), ""
+        ]);
+    }
+}
+for (const partial of [saved, "sensor=0 failed at model", "sensor=0 invalid RangeStatus=2",
+                       ...Array.from({length: 12}, (_, i) => "x".repeat(503 + i))]) {
+    const received = [];
+    const stream = lineStream(line => received.push(line));
+    stream(partial + marker + "\r\n" + whitePrompt + "\r\n");
+    assert.deepEqual(received, [marker, whitePrompt]);
+}
 
 assert.deepEqual(parseFrame("sensor=0 failed at ranging disabled (rc=-14, ST=-30). Check setup and reset."),
     {id:0, state:"failed", stage:"ranging disabled", rc:-14, st:-30});
@@ -192,4 +229,4 @@ testEvents();
 testRetention();
 testRunBoundary();
 testProgramStop();
-console.log("PASS: serial framing, calibration restarts, invalid profiles, event CSV, recovery and retention");
+console.log("PASS: serial framing, calibration markers, sample truncation, invalid profiles, event CSV, recovery and retention");

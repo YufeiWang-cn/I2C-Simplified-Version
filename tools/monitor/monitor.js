@@ -105,6 +105,11 @@ function showCalibration(status, line) {
     calibration = status;
     const warning = status.mismatch || status.invalid;
     $("calibration").toggleAttribute("data-warning", !!warning);
+    if (status.kind === "starting") {
+        $("calibration-title").textContent = "正在初始化校准";
+        $("calibration-detail").textContent = "等待设备输出本次校准的标靶和目标距离。";
+        return;
+    }
     if (warning) {
         $("calibration-title").textContent = status.invalid ? "校准参数无效" : "校准参数与标靶不符";
         const rule = status.kind === "offset"
