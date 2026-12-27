@@ -108,10 +108,10 @@ int main(void)
     if (rc != I2C_WYF_OK)
         return report_failure(0, &ctx, rc);
 #if (WYF_MODE) == WYF_OFFSET
-    xil_printf("White target at %d mm. Keep still.\r\n", WYF_OFFSET_MM);
+    xil_printf("White target at %d mm. Keep still.\r\n", (int)(WYF_OFFSET_MM));
     rc = VL53L0X_Offset(&ctx, WYF_OFFSET_MM, &result);
 #else
-    xil_printf("Grey target at %d mm. Keep still.\r\n", WYF_XTALK_MM);
+    xil_printf("Grey target at %d mm. Keep still.\r\n", (int)(WYF_XTALK_MM));
     rc = VL53L0X_XTalk(&ctx, WYF_XTALK_MM, &result);
 #endif
     if (rc != I2C_WYF_OK)

@@ -130,6 +130,10 @@ def firmware_tests(sanitize):
     saved = "-DWYF_PROFILE={7,0,-3000,0}"
     dual = ["-DWYF_SECOND_BASEADDR=0x40010000", "-DWYF_SECOND_PROFILE={8,0,500,0}",
             "-DWYF_FILTER_MODE=VL53L0X_FILTER_KALMAN", "-DWYF_SAMPLE_GAP_MS=0"]
+    # In a preprocessor condition both filter enum constants become zero.
+    # In the compiled application these expressions take the second branch.
+    mean = "-DWYF_FILTER_MODE=VL53L0X_FILTER_MEAN"
+    median = "WYF_FILTER_MODE==VL53L0X_FILTER_MEDIAN"
     valid = [
         [], dual, ["-DWYF_MODE=WYF_OFFSET"],
         ["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600", saved], [saved],
@@ -137,24 +141,41 @@ def firmware_tests(sanitize):
          "-DWYF_KALMAN_Q_MM2=4|0", "-DWYF_KALMAN_R_MM2=24|1"],
         ["-DWYF_MODE=WYF_OFFSET|0", "-DWYF_OFFSET_MM=96|4"],
         ["-DWYF_MODE=WYF_XTALK|0", "-DWYF_XTALK_MM=512|88", saved],
+        [mean, f"-DWYF_FILTER_WINDOW={median}?0:4", f"-DWYF_SAMPLE_GAP_MS={median}?5000000:100"],
+        ["-DWYF_SAMPLE_GAP_MS=4294967", "-DWYF_FILTER_WINDOW=15", "-DWYF_EMA_PERMILLE=1000",
+         "-DWYF_KALMAN_Q_MM2=65535", "-DWYF_KALMAN_R_MM2=65535"],
     ]
     for opts in valid:
         check(*cc, *opts, "-fsyntax-only", RANGING / "main.c")
     invalid = [
         (["-DWYF_MODE=WYF_OFFEST"], "WYF_OFFEST"),
         (["-DWYF_MODE=3"], "Unknown WYF_MODE"),
-        (["-DWYF_SAMPLE_GAP_MS=-1"], "WYF_SAMPLE_GAP_MS does not fit"),
-        (["-DWYF_SAMPLE_GAP_MS=4294967+1"], "WYF_SAMPLE_GAP_MS does not fit"),
-        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0"], "Invalid white target"),
+        (["-DWYF_SAMPLE_GAP_MS=-1"], "WYF_SAMPLE_GAP_MS_out_of_range"),
+        (["-DWYF_SAMPLE_GAP_MS=4294967+1"], "WYF_SAMPLE_GAP_MS_out_of_range"),
+        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0"], "WYF_OFFSET_MM_out_of_range"),
         (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=600"], "supply WYF_PROFILE"),
-        (["-DWYF_MODE=WYF_XTALK", saved], "Set WYF_XTALK_MM"),
-        (["-DWYF_FILTER_WINDOW=0&15"], "WYF_FILTER_WINDOW must be"),
-        (["-DWYF_EMA_PERMILLE=0&255"], "WYF_EMA_PERMILLE must be"),
-        (["-DWYF_KALMAN_Q_MM2=0&7"], "Kalman variances must be"),
-        (["-DWYF_KALMAN_R_MM2=0&7"], "Kalman variances must be"),
-        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0&100"], "Invalid white target"),
-        (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=0&600", saved], "Set WYF_XTALK_MM"),
+        (["-DWYF_MODE=WYF_XTALK", saved], "WYF_XTALK_MM_out_of_range"),
+        (["-DWYF_FILTER_WINDOW=0&15"], "WYF_FILTER_WINDOW_out_of_range"),
+        (["-DWYF_EMA_PERMILLE=0&255"], "WYF_EMA_PERMILLE_out_of_range"),
+        (["-DWYF_KALMAN_Q_MM2=0&7"], "WYF_KALMAN_Q_MM2_out_of_range"),
+        (["-DWYF_KALMAN_R_MM2=0&7"], "WYF_KALMAN_R_MM2_out_of_range"),
+        (["-DWYF_MODE=WYF_OFFSET", "-DWYF_OFFSET_MM=0&100"], "WYF_OFFSET_MM_out_of_range"),
+        (["-DWYF_MODE=WYF_XTALK", "-DWYF_XTALK_MM=0&600", saved], "WYF_XTALK_MM_out_of_range"),
+        ([mean, f"-DWYF_MODE={median}?WYF_OFFSET:WYF_RANGE"], "WYF_MODE_mismatch"),
+        ([mean, f"-DWYF_MODE={median}?WYF_RANGE:WYF_XTALK"], "WYF_MODE_mismatch"),
     ]
+    for macro, good, bad in [
+        ("WYF_FILTER_WINDOW", 5, 0), ("WYF_FILTER_WINDOW", 5, 16),
+        ("WYF_SAMPLE_GAP_MS", 100, 5000000), ("WYF_EMA_PERMILLE", 250, 1001),
+        ("WYF_KALMAN_Q_MM2", 4, 65536), ("WYF_KALMAN_R_MM2", 25, -1),
+        ("WYF_OFFSET_MM", 100, 2001), ("WYF_XTALK_MM", 600, 0)
+    ]:
+        opts = [mean, f"-D{macro}={median}?{good}:{bad}"]
+        if macro == "WYF_OFFSET_MM":
+            opts.append("-DWYF_MODE=WYF_OFFSET")
+        if macro == "WYF_XTALK_MM":
+            opts.extend(["-DWYF_MODE=WYF_XTALK", saved])
+        invalid.append((opts, macro + "_out_of_range"))
     for opts, message in invalid:
         expect_failure(message, *cc, *opts, "-fsyntax-only", RANGING / "main.c")
     print(f"PASS: {len(valid)} valid and {len(invalid)} invalid board configurations")
@@ -174,6 +195,8 @@ def firmware_tests(sanitize):
         objects.append(obj)
     run_test("test_sensor", *objects)
     run_test("test_parameters", *objects)
+    run_test("test_limits", *objects)
+    run_test("test_timing", *objects)
     # Apply overrides to the translation unit that actually filters shots.
     calibration = ST / "src/vl53l0x_api_calibration.c"
     variant = BUILD / "calibration_expr.o"

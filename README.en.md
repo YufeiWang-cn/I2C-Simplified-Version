@@ -1,6 +1,6 @@
-# FPGA I²C Master · VL53L0X ranging v2.0.6
+# FPGA I²C Master · VL53L0X ranging v2.0.7
 
-[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.6)
+[简体中文](README.md) · [Verification report](docs/verification.md) · [Diagrams](docs/gallery.md) · [Calibration guide](docs/calibration.md) · [Interrupt example](software/apps/irq/README.md) · [Release notes](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.7)
 
 A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq application and a browser-based serial monitor. Start with one PYNQ-Z1 and a VL53L0X breakout. A second controller on separate pins allows both sensors to keep their power-on address.
 
@@ -19,9 +19,9 @@ A Verilog I²C controller with a 32-bit AXI4-Lite interface, a standalone Zynq a
 - [software/apps](software/apps) contains separate ranging and IRQ applications. [software/lib/vl53l0x](software/lib/vl53l0x) contains the reusable sensor library. ST sources and licensing stay in [third_party](third_party/vl53l0x).
 - [tests](tests) groups hardware, firmware and monitor checks. [tools/monitor](tools/monitor) contains the local serial dashboard.
 
-**What changed in v2.0.6**  The ST driver checks the encoded timeout before accepting a new budget and uses the effective integration times for Sigma. It also checks timer overflow and preserves the MSRC and pre-range switches across parameter restores. The monitor keeps both startup errors visible and clears stale readings when switching from two sensors to one. The JTAG test checks TX0 with complementary patterns.
+**What changed in v2.0.7**  The ST driver validates a new VCSEL period before writing the timing registers. A direct final timeout now updates the budget. The driver also restores a shared signal threshold with both checks off and keeps Sigma event counts wide at long budgets. The application rejects inconsistent mode selections. The monitor hides stale distances during calibration. The JTAG test checks for TX0 bits that follow another bit.
 
-**Upgrading from v2.0.5**  The IP interface remains at `2.0` with packaging revision `6`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core) and [ranging application](software/apps/ranging), merge your local settings, then clean and rebuild both. Refresh the IP catalog and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). After a failed test, reload trusted TX data before sending. Export your data before replacing the entire [monitor directory](tools/monitor). The BSP driver, register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
+**Upgrading from v2.0.6**  The IP interface remains at `2.0` with packaging revision `7`. Reuse the bitstream and XSA if the hardware configuration is unchanged. Replace the [ST core](third_party/vl53l0x/core) and [ranging application](software/apps/ranging), merge your local settings, then clean and rebuild both. Refresh the IP catalog and reload the [JTAG script](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl). After a failed test, reload trusted TX data before sending. Export your data before replacing the entire [monitor directory](tools/monitor). The BSP driver, register map, profile format and CSV columns are unchanged. See the [migration guide](docs/migration.md).
 
 Only the [original v2.0 checkout (6403e2d)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a) with `examples/` at the root needs the [path migration table](docs/migration.md). The reorganized v2.0 package already uses the current layout.
 
@@ -133,13 +133,15 @@ A duplicate AXI base or an invalid filter configuration stops the program. The [
 
 When switching from two sensors to one, let the monitor receive the initialization messages and CSV header. It clears the absent channel’s old readings and warnings, keeps the history and marks the next sample after a break with `resume`. If startup messages were missed, export the recording and reconnect before starting the firmware again.
 
+When the firmware prints a white or grey target prompt or a profile, the monitor [switches to calibration status](docs/figures/monitor-calibration.png). It hides both distances and keeps the history. Copy `WYF_PROFILE` from the device log. Calibration text is excluded from CSV. Each channel starts a new segment when sampling resumes.
+
 ![Dashboard preview with synthetic data](docs/figures/monitor.png)
 
 Each sensor has a separate context and filter history. The example samples sequentially, then waits `WYF_SAMPLE_GAP_MS` (100 ms by default). The macro accepts integer expressions such as `50+50`. Choose `VL53L0X_FILTER_OFF`, `MEDIAN`, `MEAN`, `EMA` or `KALMAN` using the same prefix for `WYF_FILTER_MODE`. The default is a five-sample median. Invalid readings leave gaps. Five consecutive invalid readings clear only that sensor’s filter history. The next valid reading starts a fresh estimate.
 
 The application checks the IP version and model ID, runs DataInit and StaticInit, manages or restores reference SPADs, then performs VHV and phase calibration. Only the initial ID probe can trigger a single recovery attempt on hardware timeout or line error. A failed sensor is taken out of the loop while the other can keep running.
 
-Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). A misspelled `WYF_MODE` now fails at compile time.
+Invalid NVM reference counts or malformed timing values stop initialization. Check the stage and ST status in the [troubleshooting table](docs/calibration.md#6-排查失败阶段). Set `WYF_MODE` directly to `WYF_RANGE`, `WYF_OFFSET` or `WYF_XTALK`. C enum names have no value in preprocessor conditions. A disagreement between the preprocessor branch and the C expression now stops compilation. Numeric configuration fields are checked in C before narrowing or scaling.
 
 For offset calibration select `WYF_OFFSET` and position a white target at the configured distance (default 100 mm) before boot. Offsets are rounded to the nearest 250 µm register step, with ties away from zero. Optical accuracy must be measured separately. Save the printed `WYF_PROFILE`. For crosstalk use `WYF_XTALK` with that profile, the final cover and a grey target at the measured `WYF_XTALK_MM`. Save the new profile and return to `WYF_RANGE`. By default, at least 40 of 50 shots must be valid and within ±20 mm of the valid median. Set thresholds when compiling `vl53l0x_api_calibration.c`. For example, `VL53L0X_CAL_TOLERANCE_MM=10+10` gives the same ±20 mm window as the default. Calibrate each sensor separately. Save the second result as `WYF_SECOND_PROFILE`. See the [procedure](docs/calibration.md) and [ST code and license notes](third_party/vl53l0x/README.md).
 
@@ -151,7 +153,9 @@ The [rate diagram](docs/figures/xtalk-rate.svg) shows why the individual rate qu
 
 The [timing diagram](docs/figures/timing-budget.svg) shows how two budgets can encode to the same register value. The model reads back 32,908 µs for a 33,000 µs request. A 20,000 µs request reads back as 19,981 µs, below the minimum accepted input. Restore a parameter snapshot to keep a matching request. Sigma uses the decoded durations in both cases. The driver rejects a combined timeout that leaves no time for the final measurement.
 
-Before writing a batch, the driver checks the timing budget, the scaled 32-bit timer and the hardware crosstalk rate. If communication fails during a write, reset and initialize the sensor before retrying. The MSRC and pre-range signal checks have independent enable bits and a shared threshold.
+The [VCSEL examples](docs/figures/vcsel.svg) show two independent 33 ms configurations. The driver calculates the target settings before writing registers. An unrepresentable change returns `VL53L0X_ERROR_INVALID_PARAMS` without writes. A successful period change includes phase calibration. A direct request for a 5 ms final step in the default model yields 4,957 µs after encoding. It also changes the requested total budget to 22,579 µs. A 1 ms request would fall below the 20 ms minimum and is rejected.
+
+Before applying a batch, the driver checks the timing budget, scaled 32-bit timer, hardware crosstalk rate and signal limits. The MSRC and pre-range switches remain independent. Both thresholds must encode to the same Q9.7 value, even with both switches off. A nonzero hardware signal limit must be at least 1/128 MCPS and below 512 MCPS. Disable the final signal check through its enable flag. After a bus or calibration failure, reset and initialize the sensor before retrying.
 
 ## Register reference
 

@@ -1,7 +1,7 @@
-# FPGA I²C Master · VL53L0X 激光测距 v2.0.6
+# FPGA I²C Master · VL53L0X 激光测距 v2.0.7
 
 [![RTL and driver tests](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/YufeiWang-cn/I2C-Simplified-Version/actions/workflows/test.yml)
-[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.6 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.6)
+[English](README.en.md) · [验证报告](docs/verification.md) · [PC 测距监视器](#实时曲线与导出) · [v2.0.7 更新说明](https://github.com/YufeiWang-cn/I2C-Simplified-Version/releases/tag/v2.0.7)
 
 **Verilog** · **AXI4-Lite** · **PYNQ-Z1** · **C99** · **STSW-IMG005**
 
@@ -36,17 +36,17 @@
 | 移植传感器 | [software/lib/vl53l0x](software/lib/vl53l0x) 提供设备操作、滤波和平台适配，[third_party](third_party/vl53l0x) 保留 ST 核心及许可 |
 | 调试与验证 | [串口监视器](tools/monitor) · [自动化测试](tests) · [文档和图集](docs/gallery.md) |
 
-### v2.0.6 更新要点
+### v2.0.7 更新要点
 
-同一组测距寄存器现在会给出相同的 Sigma 判定。驱动会拒绝无法为最终测距留出有效时间的设置。监视器可以同时显示两路启动故障，JTAG 自检也能检出连续多次读错同一位的情况。
+直接调整 VL53L0X 激光脉冲周期时，驱动会先核算整套时序。无法表示的配置会在写入前被拒绝。单独设置最终测距超时也会更新总预算。本版还修复了共享阈值恢复、长预算下 Sigma 计数溢出和板级参数编译检查，并让监视器在切换校准程序时收起旧距离。
 
-| 使用方式 | 从 v2.0.5 升级 |
+| 使用方式 | 从 v2.0.6 升级 |
 | --- | --- |
 | 测距与校准 | 替换 [ST 核心](third_party/vl53l0x/core)和[测距应用](software/apps/ranging)，合并本机基地址、滤波和校准配置，清理并重编库与 ELF。直接使用 ST API 时请查看[预算与参数读写](docs/calibration.md#测量预算与参数恢复) |
-| Vivado 调试 | 刷新 IP 目录，重新加载 [JTAG 自检脚本](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。自检失败后，在下次传输前重新装载可信的 TX 数据 |
+| Vivado 调试 | 刷新 IP 目录，重新加载 [JTAG 自检脚本](hardware/ip/i2c_wyf/example_designs/debug_hw_design/i2c_wyf_v2_0_hw_test.tcl)。新版增加了位间干扰测试。自检失败后，排障并重新装载可信的 TX 数据 |
 | 串口监视器 | 导出需要保留的记录，替换整个 [tools/monitor](tools/monitor) 并刷新页面。串口格式和 CSV 列定义不变 |
 
-**硬件配置相同时可以沿用 v2.0.5 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号升至 `6`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
+**硬件配置相同时可以沿用 v2.0.6 的比特流和 XSA。** IP 接口保持 `2.0`，封装修订号升至 `7`。RTL、寄存器映射、BSP 驱动和 `WYF_PROFILE` 格式不变。详见[迁移指南](docs/migration.md)和[验证报告](docs/verification.md#阶段一--错误回归)。
 
 若项目根目录仍有 `examples/` 和 `component.xml`，使用的是[重构前的 v2.0（6403e2d）](https://github.com/YufeiWang-cn/I2C-Simplified-Version/tree/6403e2daed8b03fa02626516d5ca14ce0f607a9a)，请先按[迁移表](docs/migration.md)更新路径。已使用 `hardware/` 和 `software/` 布局的工程无需迁移目录。
 
@@ -292,9 +292,11 @@ vivado -mode batch -source hardware/boards/pynq-z1/create_project.tcl -tclargs b
 | --- | --- |
 | `WYF_SAMPLE_GAP_MS` | 每轮结束后等待，默认 100 ms，可填 0–4294967。0 表示不等待。支持整数常量表达式，例如 `50+50`。实际周期还包括测量、总线和串口耗时 |
 | `WYF_FILTER_MODE` | 默认 `VL53L0X_FILTER_MEDIAN`，也可用相同前缀的 `OFF`、`MEAN`、`EMA` 或 `KALMAN` |
-| `WYF_FILTER_WINDOW` | 默认 5，范围 1–15，中值窗口需为奇数。均值窗口可为偶数。编译期按整个整数表达式检查范围 |
+| `WYF_FILTER_WINDOW` | 默认 5，范围 1–15，中值窗口需为奇数。均值窗口可为偶数。编译期按 C 表达式检查取值范围 |
 | `WYF_EMA_PERMILLE` | 默认为 250，即指数平均中新样本的权重为 0.25 |
 | `WYF_KALMAN_Q_MM2`、`WYF_KALMAN_R_MM2` | 默认 4 和 25 mm²，分别表示每次更新的过程噪声与观测噪声方差 |
+
+**配置提示**　直接将 `WYF_MODE` 设为 `WYF_RANGE`、`WYF_OFFSET` 或 `WYF_XTALK`。预处理器无法读取 C 枚举值，请勿用滤波枚举控制工作模式。出现 `WYF_MODE_mismatch` 时检查模式定义。出现 `_out_of_range` 时按报错中的宏名检查计算结果。中值窗口的奇偶性由滤波器在启动时检查。
 
 ### 下载和串口验收
 
@@ -334,6 +336,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory tools/monitor
 - **单路故障**　新会话自动选择首条采样所在的通道，手动切换会解除暂停。图下显示所选通道的状态，[没有数据时提示等待](docs/figures/monitor-empty.png)。[某一路故障](docs/figures/monitor-fault.png)时只隐藏该路旧距离，另一路可继续采样。未选通道仍有故障时，计数栏上方会显示其编号和原因。
 - **启动失败**　双路 AXI 基地址重复或滤波配置非法会让测距程序退出。即使日志折叠，页面也会[显示停止原因](docs/figures/monitor-startup.png)，并隐藏两路旧读数。[同一次启动有两处故障](docs/figures/monitor-mixed.png)时，顶部显示停机原因，选中 0 路仍能在图下看到该路读型号 ID 失败的错误码。
 - **切换单双路**　保留串口连接时，让监视器收到新一轮初始化消息和采样表头。未参与本轮的通道会清除旧读数和告警，保留历史。每路收到新的有效样本后才显示距离。如果下载时丢失了启动消息，先导出记录，断开并重连串口后再启动程序。
+- **切换到校准**　收到白靶、灰靶提示或 `WYF_PROFILE` 结果时，监视器会[显示校准状态](docs/figures/monitor-calibration.png)，收起两路旧距离并保留历史。请从设备日志保存校准参数。CSV 不保存校准文本，重新测距后曲线会从新样本开始。
 - **记录结果**　曲线显示最近 120 次采样，在无效值和故障处断开。暂停时曲线、计数和读数冻结，采集、导出和状态提示继续更新。故障或重新就绪会立即隐藏旧距离，恢复显示时再刷新读数。[查看暂停期间的恢复提示](docs/figures/monitor-paused.png)。每路最多保留 5000 条采样，设备事件另计。开始新会话或清空前请先导出，清空会一并丢弃未收完的半行。清空或重连时，计数和距离栏会立即重置。串口仍连接时，清空记录会保留尚未解除的故障提示。
 - **导出 CSV**　纯采样文件保留原来的五列。收到设备事件时，在末尾追加 `event,stage,rc,st,recovered`。即使初始化失败、尚无距离，也能导出故障原因。
 
@@ -401,7 +404,7 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **边界与中断**　4 KiB 窗口内未映射或未对齐的访问、非法长度、跨过寄存器 `0xFF` 的启动、忙时请求恢复都会返回 `SLVERR`。写只读寄存器会被忽略。已启动的总线事务无论成功或失败均会产生完成事件，新命令会清除上次事件。确认中断不清除结果。
 
 - [C 驱动](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf.h) 提供 `Read8`、`Write8` 及连续收发函数。例如 `I2C_WYF_Read(base, 0x29, 0x14, buf, 12, polls)` 在返回 0 后才可消费 `buf`。常规测距请走 ST API，避免干扰测量流程。
-- **寄存器自检**　仅在控制器空闲且可独占时运行。[BSP 自检](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf_selftest.c)检查 4 个 TX 字，[JTAG 自检](docs/migration.md#使用-ip-自带示例时)只检查 TX0。两者都先读取两次原值，结果不一致就停止。接着用两组互补图案检查每一位，再尝试恢复并核对原值。持续读错的位可能无法恢复，自检失败后请在发送前重新装载可信数据。
+- **寄存器自检**　仅在控制器空闲且可独占时运行。[BSP 自检](hardware/ip/i2c_wyf/drivers/i2c_wyf_v2_0/src/i2c_wyf_selftest.c)检查 4 个 TX 字，[JTAG 自检](docs/migration.md#使用-ip-自带示例时)只检查 TX0。两者先连续读取两次原值，结果不一致就停止。JTAG 自检在互补图案之外再写 5 组掩码，检查单个位固定读 0、固定读 1 或跟随另一位的情况。读通路持续异常时原始快照也可能有误，失败后请在发送前重新装载可信数据。
 - [Zynq 中断示例](software/apps/irq/README.md) 单独演示 `StartRead`、`Finish`、`IrqAck` 与 GIC。中断来自 IP 的 `irq`，与传感器的 `GPIO1` 分开。调用 `Finish` 接收时使用原请求长度，写和恢复操作传 `NULL, 0`。示例等待超时时打印 `STATUS` 和 `IRQ_PENDING`，便于区分控制器仍忙和完成中断尚未处理。
 - **从 v1.x 升级**　使用新版封装、约束和驱动重新生成比特流、XSA 和 BSP。原单字节调用方式仍可使用。`I2C_WYF_CheckVersion` 只能区分接口版本。核对封装修订号请查看 [component.xml](hardware/ip/i2c_wyf/component.xml) 和[迁移说明](docs/migration.md)。
 
@@ -424,6 +427,10 @@ ILA 采样时钟选 `s00_axi_aclk`，探测 `state[7:0]` 与 `data_rd[7:0]`。�
 **为什么 33 ms 的预算会读回 32.908 ms？** 芯片把超时编码为整数时钟数。驱动用解码后的时长判断样本质量，快照则尽量保留可恢复的原始请求。下图中，两种请求得到相同编码，因此这个临界样本都会被滤除。图中数值来自[寄存器模型](tests/firmware/test_sensor.c)。
 
 ![33000 和 32908 微秒请求都编码成 0x028A，最终测距 15329 微秒，样本均超过 Sigma 阈值](docs/figures/timing-budget.svg)
+
+**自定义激光脉冲周期**　下图比较两个独立的 33 ms 配置。左侧可以切换周期并重新进行相位校准，右侧无法给最终测距留下有效时钟，保留原配置。若写入中途发生通信故障，请复位并重新初始化传感器。详见[时序与限值设置](docs/calibration.md#自定义测距时序与信号限值)。
+
+![两种 VCSEL 周期切换结果，可用配置校准一次，不可用配置不写寄存器](docs/figures/vcsel.svg)
 
 | [board_config.h](software/apps/ranging/board_config.h) 的 `WYF_MODE` | 适用场景 | 程序行为 |
 | --- | --- | --- |

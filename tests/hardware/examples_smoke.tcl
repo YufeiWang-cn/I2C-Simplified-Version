@@ -60,7 +60,15 @@ set expected [glob [file join $ip rtl *.v] [file join $ip rtl axi *.v]]
 lappend expected [file join $examples bfm_design i2c_wyf_v2_0_tb.v]
 check {[lsort $expected] eq [lsort $loaded]} "Incorrect BFM source list"
 
+# Capture the commands printed for a new Hardware Manager session.
+set hints {}
+rename puts console_puts
+proc puts {line} {lappend ::hints $line}
 source [file join $hw design.tcl]
+rename puts {}
+rename console_puts puts
+check {[lrange $hints end-2 end] eq [list {reset_hw_axi [get_hw_axis hw_axi_1]} \
+    [list source -notrace $hw_test_file] [list i2c_wyf_hw_test $base hw_axi_1]]} "Missing master reset or test command"
 expect_call set_property ip_repo_paths [list $ip "Other IP"] demo
 expect_call set_property CONFIG.CLK_HZ 100000000 i2c_wyf_0
 expect_call set_property CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 100.000 sys_clk_0
@@ -73,6 +81,7 @@ proc get_hw_axis {args} {return [lindex $args end]}
 proc get_hw_axi_txns {args} {
     set name [lindex $args end]
     check {[string match wyf_* $name]} "Expected an exact generated transaction name"
+    if {$name eq $::cleanup_name} {incr ::after_cleanup}
     set quiet [expr {[lindex $args 0] eq "-quiet"}]
     if {![dict exists $::txns $name]} {
         if {$::mode eq "preexisting"} {dict set ::txns $name foreign}
@@ -89,6 +98,7 @@ proc get_hw_axi_txns {args} {
             }
         }
         ambiguous {return [list $name unrelated]}
+        wrong_object {return unrelated}
         replaced {if {$name eq $::cleanup_name} {return unrelated}}
     }
     return [dict keys $::txns $name]
@@ -103,18 +113,22 @@ proc create_hw_axi_txn {name master args} {
     }
     dict set ::txns $name $args
     if {$::mode eq "partial_create"} {error "Create failed after allocating" {} {AXI CREATE}}
+    if {$::mode eq "wrong_created"} {return unrelated}
     return $name
 }
 proc delete_hw_axi_txn {name} {
     incr ::deletes
-    check {$name ne "unrelated" && [dict exists $::txns $name]} "Deleting an unrelated transaction"
+    check {$name ne "unrelated" && [dict exists $::txns $name] && [dict get $::txns $name] ne "foreign"} "Deleting an unrelated transaction"
     # Fail cleanup of the first pattern read only. A timeout may happen
     # before or after removal, and a bus failure can coincide with it.
     if {$::writes == 1 && [dict get $::txns $name -type] eq "read" &&
-        $::mode in {cleanup_only cleanup_after stuck_cleanup read_cleanup triple_fault cleanup_lookup replaced}} {
+        $::mode in {cleanup_only cleanup_after stuck_cleanup read_cleanup triple_fault cleanup_lookup replaced reused}} {
         set ::cleanup_name $name
         incr ::cleanup_attempts
-        if {$::mode eq "cleanup_after"} {dict unset ::txns $name}
+        if {$::mode in {cleanup_after reused}} {dict unset ::txns $name}
+        # Removal took effect but timed out. A different caller reused
+        # the identical name before the first command returned.
+        if {$::mode eq "reused"} {dict set ::txns $name foreign}
         if {$::cleanup_attempts == 1 || $::mode eq "stuck_cleanup"} {
             error "Delete timeout" {} {AXI DELETE}
         }
@@ -149,6 +163,11 @@ proc run_hw_axi {name} {
         if {$::mode eq "stuck"} {
             scan $::tx %x value
             set ::response [format %08X [expr {($value & ~$::mask) | $::forced}]]
+        }
+        if {$::mode eq "coupled"} {
+            scan $::tx %x value
+            set from [expr {($value >> $::source_bit) & 1}]
+            set ::response [format %08X [expr {($value & ~$::mask) | ($from * $::mask)}]]
         }
         if {!$::writes} {
             incr ::snapshot_reads
@@ -185,9 +204,16 @@ proc reset_case {initial} {
     set ::snapshot $initial
     set ::payloads {}
     set ::cleanup_name ""
-    foreach count {lookups creates runs deletes writes restoring restore_reads snapshot_reads pattern_reads cleanup_attempts} {
+    foreach count {lookups creates runs deletes writes restoring restore_reads snapshot_reads pattern_reads cleanup_attempts after_cleanup} {
         set ::$count 0
     }
+}
+# Simulate a coarse clock for all calls, including a restore immediately
+# after an uncertain deletion. A new access must not reuse the old name.
+rename clock system_clock
+proc clock {subcommand args} {
+    if {$subcommand eq "clicks"} {return 123}
+    return [system_clock $subcommand {*}$args]
 }
 set cases 0
 foreach {mode failure} {
@@ -197,23 +223,26 @@ foreach {mode failure} {
     preexisting {AXI transaction name already in use:*}
     collision {Name already taken*may remain*ownership unknown*}
     partial_create {Create failed after allocating*may remain*ownership unknown*}
-    lookup_failed {Expected one AXI transaction*}
-    lookup_error {Lookup timeout}
-    persistent_lookup {Lookup timeout*cleanup failed*Lookup timeout*may remain*}
-    ambiguous {Expected one AXI transaction*cleanup failed*may remain*}
-    cleanup_only {AXI transaction cleanup failed*Delete timeout}
-    cleanup_after {AXI transaction cleanup failed*Delete timeout}
+    lookup_failed {Expected one AXI transaction*may remain*ownership unknown*}
+    lookup_error {Lookup timeout*may remain*ownership unknown*}
+    persistent_lookup {Lookup timeout*may remain*ownership unknown*}
+    ambiguous {Expected one AXI transaction*may remain*ownership unknown*}
+    wrong_object {Expected one AXI transaction*may remain*ownership unknown*}
+    wrong_created {Expected one AXI transaction*may remain*ownership unknown*}
+    cleanup_only {AXI transaction cleanup failed*Delete timeout*may remain*}
+    cleanup_after {AXI transaction cleanup failed*Delete timeout*may remain*}
     stuck_cleanup {AXI transaction cleanup failed*Delete timeout*may remain*}
-    cleanup_lookup {AXI transaction cleanup failed*Delete timeout*may remain*Lookup timeout}
-    replaced {AXI transaction cleanup failed*Delete timeout*may remain*changed during cleanup*}
-    read_cleanup {Transport failure*AXI transaction cleanup failed*Delete timeout}
+    cleanup_lookup {AXI transaction cleanup failed*Delete timeout*may remain*}
+    replaced {AXI transaction cleanup failed*Delete timeout*may remain*}
+    reused {AXI transaction cleanup failed*Delete timeout*may remain*}
+    read_cleanup {Transport failure*AXI transaction cleanup failed*Delete timeout*may remain*}
     triple_fault {Transport failure*AXI transaction cleanup failed*Delete timeout*AXI TX0 restore failed*}
-    drop_restore {AXI TX0 restore failed: expected 12345678, got 5432EDCB}
+    drop_restore {AXI TX0 restore failed: expected 12345678, got FFFF0000}
     failed_restore_write {AXI TX0 restore failed: Write timeout}
     failed_restore_read {AXI TX0 restore failed: Read timeout}
     double_fault {Transport failure*AXI TX0 restore failed: expected 12345678, got ABCD1234}
     uppercase {} lowercase {} wrong_version {Expected i2c_wyf v2.0*}
-    saved_first {} saved_second {}
+    saved_first {} saved_second {} saved_mask {}
     mismatch {AXI readback mismatch*} unknown {Unexpected AXI data*}
     failed_read {Transport failure}
     drop_second {AXI readback mismatch: expected 5432EDCB, got ABCD1234*}
@@ -224,8 +253,11 @@ foreach {mode failure} {
     switch -- $mode {
         saved_first  {reset_case ABCD1234; set patterns {A55AA55A 5AA55AA5}}
         saved_second {reset_case 5432EDCB; set patterns {A55AA55A 5AA55AA5}}
+        saved_mask   {reset_case FFFF0000}
         default {reset_case 12345678}
     }
+    lappend patterns AAAAAAAA CCCCCCCC F0F0F0F0 FF00FF00
+    if {$mode eq "saved_mask"} {lappend patterns 0000FFFF} else {lappend patterns FFFF0000}
     set code [catch {i2c_wyf_hw_test $base} result options]
     check {$code == ($failure ne "")} "Unexpected result for $mode: $result"
     if {$code} {check {[string match $failure $result]} "Wrong error for $mode: $result"}
@@ -243,31 +275,35 @@ foreach {mode failure} {
     }
     if {[string match "*cleanup failed*" $failure]} {
         check {[string match "*AXI transaction cleanup failed*" [dict get $options -errorinfo]]} "Missing cleanup error"
-        if {$mode ni {persistent_lookup ambiguous}} {
-            set once [expr {$mode in {cleanup_after cleanup_lookup replaced}}]
-            check {$cleanup_attempts == ($once ? 1 : 2)} "Wrong cleanup count"
-            if {$mode ni {read_cleanup triple_fault}} {
-                check {[dict get $options -errorcode] eq "AXI DELETE"} "Cleanup error lost"
-            }
+        check {$cleanup_attempts == 1 && !$after_cleanup} "Revisited an uncertain transaction in $mode"
+        check {[string first $cleanup_name $result] >= 0} "Missing cleanup transaction name"
+        if {$mode ni {read_cleanup triple_fault}} {
+            check {[dict get $options -errorcode] eq "AXI DELETE"} "Cleanup error lost"
         }
     }
-    if {$mode in {preexisting collision partial_create persistent_lookup ambiguous stuck_cleanup cleanup_lookup replaced}} {
+    set uncertain [expr {$mode in {lookup_failed lookup_error persistent_lookup ambiguous wrong_object wrong_created}}]
+    set unowned [expr {$uncertain || $mode in {preexisting collision partial_create}}]
+    if {$unowned || ($cleanup_attempts && $mode ne "cleanup_after")} {
         set leaked [dict keys $txns wyf_*]
         check {[llength $leaked] == 1 && [string first $leaked $result] >= 0} "Missing transaction name"
+        if {$mode in {preexisting collision reused}} {
+            check {[dict get $txns $leaked] eq "foreign"} "Foreign object removed or overwritten"
+        }
         dict unset txns $leaked
     }
-    if {$mode in {preexisting collision partial_create persistent_lookup ambiguous}} {
+    if {$unowned} {
         check {!$deletes && !$runs} "Unverified transaction accessed"
         check {$creates == ($mode ne "preexisting")} "Unexpected create count"
-        check {$lookups == ($mode in {persistent_lookup ambiguous} ? 3 : 0)} "Wrong query count"
+        check {$lookups == $uncertain} "Unexpected second lookup for $mode"
     }
     check {[dict keys $txns] eq "unrelated"} "Transaction leaked or removed"
-    set no_snapshot [expr {$mode in {wrong_version preexisting collision partial_create lookup_failed lookup_error persistent_lookup ambiguous}}]
+    set no_snapshot [expr {$unowned || $mode eq "wrong_version"}]
     set no_write [expr {$no_snapshot || $mode in {bad_first bad_second failed_second}}]
     check {$snapshot_reads == ($no_snapshot ? 0 : 2)} "Wrong snapshot read count for $mode"
-    set first_failure [expr {$mode in {cleanup_only cleanup_after stuck_cleanup cleanup_lookup replaced read_cleanup triple_fault
+    set first_failure [expr {$mode in {cleanup_only cleanup_after stuck_cleanup cleanup_lookup replaced reused read_cleanup triple_fault
                                      double_fault mismatch unknown failed_read}}]
     if {$first_failure} {set patterns [lrange $patterns 0 0]}
+    if {$mode in {drop_second second_read}} {set patterns [lrange $patterns 0 1]}
     set expected [expr {$no_write ? {} : [linsert $patterns end $snapshot]}]
     check {$payloads eq $expected} "Wrong writes for $mode: $payloads"
     check {$pattern_reads == [llength $patterns] * !$no_write} "Wrong pattern read count for $mode"
@@ -291,4 +327,24 @@ foreach original {FFFFFFFF 00000000} {
         check {[dict keys $txns] eq "unrelated"} "Stuck-bit test leaked a transaction"
     }
 }
-puts "PASS: Vivado example paths, BFM sources, $cases JTAG scenarios and 64 persistent TX0 read faults"
+# Make destination=1 and source=0 initially. Copying that other bit
+# corrupts both snapshots and the final restore check identically.
+set mode coupled
+set pairs 0
+for {set bit 0} {$bit < 32} {incr bit} {
+    set mask [expr {1 << $bit}]
+    for {set source_bit 0} {$source_bit < 32} {incr source_bit} {
+        if {$bit == $source_bit} {continue}
+        incr pairs
+        reset_case [format %08X $mask]
+        set snapshot 00000000
+        set code [catch {i2c_wyf_hw_test $base} result]
+        check {$code == 1 && [string match "AXI readback mismatch*Reload TX0*" $result]} "Missed bit $bit following $source_bit"
+        check {$snapshot_reads == 2 && $restore_reads == 1 && $tx eq $snapshot} "Unexpected coupled restore"
+        check {[dict keys $txns] eq "unrelated"} "Coupled-bit test leaked a transaction"
+    }
+}
+rename clock {}
+rename system_clock clock
+check {$pairs == 992} "Incomplete TX0 bit-pair sweep"
+puts "PASS: Vivado example paths, BFM sources, $cases JTAG scenarios, 64 stuck bits and $pairs coupled TX0 bit pairs"

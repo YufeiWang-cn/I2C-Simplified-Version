@@ -445,6 +445,10 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 		return Status;
 	CurrentParameters.DeviceMode = VL53L0X_DEVICEMODE_SINGLE_RANGING;
 	CurrentParameters.HistogramMode = VL53L0X_HISTOGRAMMODE_DISABLED;
+	/* A zero Q9.7 register disables this check. Seed the 0.25 MCPS
+	 * default before the first enable, even on a freshly reset part. */
+	CurrentParameters.LimitChecksValue[VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE] =
+		1U << 14;
 	PALDevDataSet(Dev, CurrentParameters, CurrentParameters);
 
 	/* Sigma estimator variable */
@@ -497,13 +501,6 @@ VL53L0X_Error VL53L0X_DataInit(VL53L0X_DEV Dev)
 			VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE,
 				(FixPoint1616_t)(18 * 65536));
 	}
-	if (Status == VL53L0X_ERROR_NONE) {
-		Status = VL53L0X_SetLimitCheckValue(Dev,
-			VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE,
-				(FixPoint1616_t)(25 * 65536 / 100));
-				/* 0.25 * 65536 */
-	}
-
 	if (Status == VL53L0X_ERROR_NONE) {
 		Status = VL53L0X_SetLimitCheckValue(Dev,
 			VL53L0X_CHECKENABLE_SIGNAL_REF_CLIP,
@@ -879,22 +876,74 @@ static VL53L0X_Error prepare_sequence(VL53L0X_DEV Dev, uint8_t config,
 	return VL53L0X_prepare_timing_budget(Dev, budget, &steps, timing);
 }
 
-/* Load the new timeout before enabling the final step. A batch supplies
- * its own validated budget, even if an older staged request cannot fit. */
+/* When removing pre-ranging, its clocks must no longer count against
+ * the new total even if the second write fails. For the inverse change
+ * load the longer total first. Never issue a rollback after a bus fault. */
 static VL53L0X_Error apply_sequence(VL53L0X_DEV Dev, uint8_t current,
 		uint8_t config, uint32_t budget, const struct VL53L0X_range_timing *timing)
 {
 	VL53L0X_Error status = VL53L0X_ERROR_NONE;
+	uint8_t drop_pre = (current & 0x40) && !(config & 0x40);
 
-	if (timing)
-		status = VL53L0X_apply_timing_budget(Dev, budget, timing);
-	if (status == VL53L0X_ERROR_NONE && current != config)
+	if (drop_pre)
+		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG, config);
+	if (status == VL53L0X_ERROR_NONE && timing && timing->final_period)
+		status = VL53L0X_WrWord(Dev,
+			VL53L0X_REG_FINAL_RANGE_CONFIG_TIMEOUT_MACROP_HI, timing->encoded);
+	if (status == VL53L0X_ERROR_NONE && !drop_pre && current != config)
 		status = VL53L0X_WrByte(Dev, VL53L0X_REG_SYSTEM_SEQUENCE_CONFIG, config);
 	if (status == VL53L0X_ERROR_NONE) {
+		if (timing)
+			VL53L0X_commit_timing_budget(Dev, budget, timing);
 		PALDevDataSet(Dev, SequenceConfig, config);
 		VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable, config >> 7);
 	}
 	return status;
+}
+
+/* Hardware signal limits are Q9.7, supplied as Q16.16. An explicit
+ * zero is meaningful, but a nonzero request must never become zero. */
+static int signal_limit_fits(FixPoint1616_t value)
+{
+	return value == 0 || (value >= (1U << 9) && value < (1U << 25));
+}
+
+static int valid_signal_limits(const VL53L0X_DeviceParameters_t *params)
+{
+	const uint16_t final = VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE;
+	FixPoint1616_t rate = params->LimitChecksValue[final];
+	FixPoint1616_t msrc = params->LimitChecksValue[VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC];
+	FixPoint1616_t pre = params->LimitChecksValue[VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE];
+
+	return signal_limit_fits(rate) && (!params->LimitChecksEnable[final] || rate) &&
+		signal_limit_fits(msrc) && signal_limit_fits(pre) &&
+		(msrc >> 9) == (pre >> 9);
+}
+
+static VL53L0X_Error write_final_limit(VL53L0X_DEV Dev, uint8_t enabled,
+	FixPoint1616_t rate)
+{
+	const uint16_t id = VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE;
+	VL53L0X_Error status;
+
+	if (!signal_limit_fits(rate) || (enabled && !rate))
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	status = VL53L0X_WrWord(Dev,
+		VL53L0X_REG_FINAL_RANGE_CONFIG_MIN_COUNT_RATE_RTN_LIMIT,
+		enabled ? VL53L0X_FIXPOINT1616TOFIXPOINT97(rate) : 0);
+	if (status == VL53L0X_ERROR_NONE) {
+		VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue, id, rate);
+		VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable, id, !!enabled);
+	}
+	return status;
+}
+
+static void cache_shared_limit(VL53L0X_DEV Dev, FixPoint1616_t rate)
+{
+	VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
+		VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC, rate);
+	VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
+		VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE, rate);
 }
 
 VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
@@ -913,6 +962,7 @@ VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 	/* Validate simple bounds before any I/O. Then check the scaled
 	 * period and sequence-dependent timing before the first write. */
 	if (budget < VL53L0X_MIN_TIMING_BUDGET_US ||
+			!valid_signal_limits(pDeviceParameters) ||
 			!valid_xtalk(gain, pDeviceParameters->XTalkCompensationEnable,
 				pDeviceParameters->XTalkCompensationRateMegaCps))
 		return VL53L0X_ERROR_INVALID_PARAMS;
@@ -939,19 +989,21 @@ VL53L0X_Error VL53L0X_SetDeviceParameters(VL53L0X_DEV Dev,
 			pDeviceParameters->RangeOffsetMicroMeters);
 
 
-	for (i = 0; i < VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS; i++) {
-		if (Status == VL53L0X_ERROR_NONE)
-			Status |= VL53L0X_SetLimitCheckEnable(Dev, i,
-				pDeviceParameters->LimitChecksEnable[i]);
-		else
-			break;
-
-		if (Status == VL53L0X_ERROR_NONE)
-			Status |= VL53L0X_SetLimitCheckValue(Dev, i,
+	/* Program each physical threshold exactly once. MSRC and pre-range
+	 * have independent switches but always share register 0x64. */
+	for (i = 0; i < VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS &&
+			Status == VL53L0X_ERROR_NONE; ++i) {
+		if (i == VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE) {
+			Status = write_final_limit(Dev, pDeviceParameters->LimitChecksEnable[i],
 				pDeviceParameters->LimitChecksValue[i]);
-		else
-			break;
-
+			continue;
+		}
+		if (i != VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE)
+			Status = VL53L0X_SetLimitCheckValue(Dev, i,
+				pDeviceParameters->LimitChecksValue[i]);
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = VL53L0X_SetLimitCheckEnable(Dev, i,
+				pDeviceParameters->LimitChecksEnable[i]);
 	}
 
 	if (Status == VL53L0X_ERROR_NONE)
@@ -1013,6 +1065,9 @@ VL53L0X_Error VL53L0X_GetDeviceParameters(VL53L0X_DEV Dev,
 		if (Status == VL53L0X_ERROR_NONE)
 			VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksEnable, i,
 				pDeviceParameters->LimitChecksEnable[i]);
+		if (Status == VL53L0X_ERROR_NONE)
+			Status = VL53L0X_GetLimitCheckStatus(Dev, i,
+				&pDeviceParameters->LimitChecksStatus[i]);
 	}
 
 	if (Status == VL53L0X_ERROR_NONE) {
@@ -1301,7 +1356,13 @@ VL53L0X_Error VL53L0X_GetSequenceStepEnables(VL53L0X_DEV Dev,
 
 	if (status != VL53L0X_ERROR_NONE)
 		return status;
-	return decode_sequence(Dev, config, pSchedulerSequenceSteps);
+	status = decode_sequence(Dev, config, pSchedulerSequenceSteps);
+	if (status == VL53L0X_ERROR_NONE) {
+		/* Phase calibration restores this sequence after a VCSEL change. */
+		PALDevDataSet(Dev, SequenceConfig, config);
+		VL53L0X_SETPARAMETERFIELD(Dev, WrapAroundCheckEnable, config >> 7);
+	}
+	return status;
 }
 
 VL53L0X_Error VL53L0X_GetNumberOfSequenceSteps(VL53L0X_DEV Dev,
@@ -1334,57 +1395,9 @@ VL53L0X_Error VL53L0X_GetSequenceStepsInfo(VL53L0X_SequenceStepId SequenceStepId
 VL53L0X_Error VL53L0X_SetSequenceStepTimeout(VL53L0X_DEV Dev,
 	VL53L0X_SequenceStepId SequenceStepId, FixPoint1616_t TimeOutMilliSecs)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	VL53L0X_Error Status1 = VL53L0X_ERROR_NONE;
-	uint32_t TimeoutMicroSeconds = (((uint64_t)TimeOutMilliSecs * 1000)
-		+ 0x8000) >> 16;
-	uint32_t MeasurementTimingBudgetMicroSeconds;
-	FixPoint1616_t OldTimeOutMicroSeconds;
+	uint32_t us = (uint32_t)(((uint64_t)TimeOutMilliSecs * 1000U + 0x8000U) >> 16);
 
-	LOG_FUNCTION_START("");
-
-	/* Read back the current value in case we need to revert back to this.
-	 */
-	Status = get_sequence_step_timeout(Dev, SequenceStepId,
-		&OldTimeOutMicroSeconds);
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		Status = set_sequence_step_timeout(Dev, SequenceStepId,
-			TimeoutMicroSeconds);
-	}
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		VL53L0X_GETPARAMETERFIELD(Dev,
-			MeasurementTimingBudgetMicroSeconds,
-			MeasurementTimingBudgetMicroSeconds);
-
-		/* At this point we don't know if the requested value is valid,
-		 therefore proceed to update the entire timing budget and
-		 if this fails, revert back to the previous value.
-		 */
-		Status = VL53L0X_SetMeasurementTimingBudgetMicroSeconds(Dev,
-			MeasurementTimingBudgetMicroSeconds);
-
-		if (Status != VL53L0X_ERROR_NONE) {
-			Status1 = set_sequence_step_timeout(Dev, SequenceStepId,
-				OldTimeOutMicroSeconds);
-
-			if (Status1 == VL53L0X_ERROR_NONE) {
-				Status1 =
-				VL53L0X_SetMeasurementTimingBudgetMicroSeconds(
-					Dev,
-					MeasurementTimingBudgetMicroSeconds);
-			}
-
-			/* A successful rollback does not validate the request. */
-			if (Status1 != VL53L0X_ERROR_NONE)
-				Status = Status1;
-		}
-	}
-
-	LOG_FUNCTION_END(Status);
-
-	return Status;
+	return set_sequence_step_timeout(Dev, SequenceStepId, us);
 }
 
 VL53L0X_Error VL53L0X_GetSequenceStepTimeout(VL53L0X_DEV Dev,
@@ -1591,116 +1604,44 @@ VL53L0X_Error VL53L0X_GetLimitCheckInfo(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 VL53L0X_Error VL53L0X_GetLimitCheckStatus(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 	uint8_t *pLimitCheckStatus)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t Temp8;
+	uint8_t enabled, failed;
 
-	LOG_FUNCTION_START("");
-
-	if (LimitCheckId >= VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS) {
-		Status = VL53L0X_ERROR_INVALID_PARAMS;
-	} else {
-
-		VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksStatus,
-			LimitCheckId, Temp8);
-
-		*pLimitCheckStatus = Temp8;
-
-	}
-
-	LOG_FUNCTION_END(Status);
-	return Status;
+	if (LimitCheckId >= VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksEnable, LimitCheckId, enabled);
+	VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksStatus, LimitCheckId, failed);
+	*pLimitCheckStatus = !enabled || failed;
+	return VL53L0X_ERROR_NONE;
 }
 
 VL53L0X_Error VL53L0X_SetLimitCheckEnable(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 	uint8_t LimitCheckEnable)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	FixPoint1616_t TempFix1616 = 0;
-	uint8_t LimitCheckEnableInt = 0;
-	uint8_t LimitCheckDisable = 0;
-	uint8_t Temp8;
+	VL53L0X_Error status = VL53L0X_ERROR_NONE;
+	FixPoint1616_t rate;
+	uint8_t mask;
 
-	LOG_FUNCTION_START("");
-
-	if (LimitCheckId >= VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS) {
-		Status = VL53L0X_ERROR_INVALID_PARAMS;
-	} else {
-		if (LimitCheckEnable == 0) {
-			TempFix1616 = 0;
-			LimitCheckEnableInt = 0;
-			LimitCheckDisable = 1;
-
-		} else {
-			VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-				LimitCheckId, TempFix1616);
-			LimitCheckDisable = 0;
-			/* this to be sure to have either 0 or 1 */
-			LimitCheckEnableInt = 1;
-		}
-
-		switch (LimitCheckId) {
-
-		case VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE:
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
-				VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE,
-				LimitCheckEnableInt);
-
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE:
-
-			Status = VL53L0X_WrWord(Dev,
-			VL53L0X_REG_FINAL_RANGE_CONFIG_MIN_COUNT_RATE_RTN_LIMIT,
-				VL53L0X_FIXPOINT1616TOFIXPOINT97(TempFix1616));
-
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_REF_CLIP:
-
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
-				VL53L0X_CHECKENABLE_SIGNAL_REF_CLIP,
-				LimitCheckEnableInt);
-
-			break;
-
-		case VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD:
-
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
-				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD,
-				LimitCheckEnableInt);
-
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC:
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE:
-			Temp8 = LimitCheckId == VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC ?
-				MSRC_DISABLE : PRE_RANGE_DISABLE;
-			Status = VL53L0X_UpdateByte(Dev, VL53L0X_REG_MSRC_CONFIG_CONTROL,
-				(uint8_t)~Temp8, LimitCheckDisable ? Temp8 : 0U);
-			break;
-
-		default:
-			Status = VL53L0X_ERROR_INVALID_PARAMS;
-
-		}
-
+	if (LimitCheckId >= VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS)
+		return VL53L0X_ERROR_INVALID_PARAMS;
+	switch (LimitCheckId) {
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE:
+		VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksValue, LimitCheckId, rate);
+		return write_final_limit(Dev, LimitCheckEnable, rate);
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC:
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE:
+		mask = LimitCheckId == VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC ?
+			MSRC_DISABLE : PRE_RANGE_DISABLE;
+		status = VL53L0X_UpdateByte(Dev, VL53L0X_REG_MSRC_CONFIG_CONTROL,
+			(uint8_t)~mask, LimitCheckEnable ? 0U : mask);
+		break;
+	default:
+		/* Software-only checks. */
+		break;
 	}
-
-	if (Status == VL53L0X_ERROR_NONE) {
-		if (LimitCheckEnable == 0) {
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
-				LimitCheckId, 0);
-		} else {
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
-				LimitCheckId, 1);
-		}
-	}
-
-	LOG_FUNCTION_END(Status);
-	return Status;
+	if (status == VL53L0X_ERROR_NONE)
+		VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksEnable,
+			LimitCheckId, !!LimitCheckEnable);
+	return status;
 }
 
 VL53L0X_Error VL53L0X_GetLimitCheckEnable(VL53L0X_DEV Dev, uint16_t LimitCheckId,
@@ -1727,80 +1668,38 @@ VL53L0X_Error VL53L0X_GetLimitCheckEnable(VL53L0X_DEV Dev, uint16_t LimitCheckId
 VL53L0X_Error VL53L0X_SetLimitCheckValue(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 	FixPoint1616_t LimitCheckValue)
 {
-	VL53L0X_Error Status = VL53L0X_ERROR_NONE;
-	uint8_t Temp8;
-
-	LOG_FUNCTION_START("");
+	VL53L0X_Error status;
+	uint8_t enabled;
+	uint16_t raw;
 
 	if (LimitCheckId >= VL53L0X_CHECKENABLE_NUMBER_OF_CHECKS)
 		return VL53L0X_ERROR_INVALID_PARAMS;
-	VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksEnable, LimitCheckId,
-		Temp8);
-
-	if (Temp8 == 0) { /* disabled write only internal value */
-		VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-			LimitCheckId, LimitCheckValue);
-	} else {
-
-		switch (LimitCheckId) {
-
-		case VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE:
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-				VL53L0X_CHECKENABLE_SIGMA_FINAL_RANGE,
-				LimitCheckValue);
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE:
-
-			Status = VL53L0X_WrWord(Dev,
-			VL53L0X_REG_FINAL_RANGE_CONFIG_MIN_COUNT_RATE_RTN_LIMIT,
-				VL53L0X_FIXPOINT1616TOFIXPOINT97(
-					LimitCheckValue));
-
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_REF_CLIP:
-
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-				VL53L0X_CHECKENABLE_SIGNAL_REF_CLIP,
-				LimitCheckValue);
-
-			break;
-
-		case VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD:
-
-			/* internal computation: */
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-				VL53L0X_CHECKENABLE_RANGE_IGNORE_THRESHOLD,
-				LimitCheckValue);
-
-			break;
-
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC:
-		case VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE:
-
-			Status = VL53L0X_WrWord(Dev,
-				VL53L0X_REG_PRE_RANGE_MIN_COUNT_RATE_RTN_LIMIT,
-				VL53L0X_FIXPOINT1616TOFIXPOINT97(
-					LimitCheckValue));
-
-			break;
-
-		default:
-			Status = VL53L0X_ERROR_INVALID_PARAMS;
-
-		}
-
-		if (Status == VL53L0X_ERROR_NONE) {
-			VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue,
-				LimitCheckId, LimitCheckValue);
-		}
+	switch (LimitCheckId) {
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_FINAL_RANGE:
+		if (!signal_limit_fits(LimitCheckValue))
+			return VL53L0X_ERROR_INVALID_PARAMS;
+		VL53L0X_GETARRAYPARAMETERFIELD(Dev, LimitChecksEnable, LimitCheckId, enabled);
+		if (enabled)
+			return write_final_limit(Dev, 1, LimitCheckValue);
+		break; /* Stage the rate until the next enable. */
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_MSRC:
+	case VL53L0X_CHECKENABLE_SIGNAL_RATE_PRE_RANGE:
+		if (!signal_limit_fits(LimitCheckValue))
+			return VL53L0X_ERROR_INVALID_PARAMS;
+		/* This register is independent of the two enable bits. Restore
+		 * it even if neither check is running at the moment. */
+		raw = VL53L0X_FIXPOINT1616TOFIXPOINT97(LimitCheckValue);
+		status = VL53L0X_WrWord(Dev,
+			VL53L0X_REG_PRE_RANGE_MIN_COUNT_RATE_RTN_LIMIT, raw);
+		if (status == VL53L0X_ERROR_NONE)
+			cache_shared_limit(Dev, VL53L0X_FIXPOINT97TOFIXPOINT1616(raw));
+		return status;
+	default:
+		break;
 	}
-
-	LOG_FUNCTION_END(Status);
-	return Status;
+	VL53L0X_SETARRAYPARAMETERFIELD(Dev, LimitChecksValue, LimitCheckId,
+		LimitCheckValue);
+	return VL53L0X_ERROR_NONE;
 }
 
 VL53L0X_Error VL53L0X_GetLimitCheckValue(VL53L0X_DEV Dev, uint16_t LimitCheckId,
@@ -1852,10 +1751,10 @@ VL53L0X_Error VL53L0X_GetLimitCheckValue(VL53L0X_DEV Dev, uint16_t LimitCheckId,
 		Status = VL53L0X_RdWord(Dev,
 			VL53L0X_REG_PRE_RANGE_MIN_COUNT_RATE_RTN_LIMIT,
 			&Temp16);
-		if (Status == VL53L0X_ERROR_NONE)
+		if (Status == VL53L0X_ERROR_NONE) {
 			TempFix1616 = VL53L0X_FIXPOINT97TOFIXPOINT1616(Temp16);
-
-
+			cache_shared_limit(Dev, TempFix1616);
+		}
 		EnableZeroValue = 0;
 		break;
 

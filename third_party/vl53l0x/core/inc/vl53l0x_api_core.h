@@ -82,7 +82,7 @@ struct VL53L0X_range_timing {
 VL53L0X_Error VL53L0X_prepare_timing_budget(VL53L0X_DEV Dev,
 		uint32_t budget_us, const VL53L0X_SchedulerSequenceSteps_t *steps,
 		struct VL53L0X_range_timing *t);
-VL53L0X_Error VL53L0X_apply_timing_budget(VL53L0X_DEV Dev,
+void VL53L0X_commit_timing_budget(VL53L0X_DEV Dev,
 		uint32_t budget_us, const struct VL53L0X_range_timing *t);
 
 VL53L0X_Error VL53L0X_set_measurement_timing_budget_micro_seconds(VL53L0X_DEV Dev,

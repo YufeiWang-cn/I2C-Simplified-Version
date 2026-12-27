@@ -498,6 +498,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_ResetDevice(VL53L0X_DEV Dev);
  * programmed together, using the current linearity gain. An enabled
  * hardware rate outside 8..524287, an unrepresentable measurement timer
  * or an invalid timing budget is rejected before the first write.
+ * Hardware signal thresholds must fit Q9.7. The MSRC and pre-range
+ * values must encode to the same register, even when both are disabled.
  * A communication failure during the writes may leave partial changes.
  *
  * @note This function Access to the device
@@ -804,7 +806,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetSequenceStepEnables(VL53L0X_DEV Dev,
  * @brief Sets the timeout of a requested sequence step.
  *
  * @par Function Description
- * This function sets the timeout of a requested sequence step.
+ * Setting the enabled final step changes the total budget. The new
+ * budget must cover all active steps and be at least 20000 us. Other
+ * step changes preserve the requested total budget. Read back the
+ * timeout to see the duration after hardware quantization.
  *
  * @note This function Accesses the device
  *
@@ -1059,7 +1064,8 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetLimitCheckInfo(VL53L0X_DEV Dev,
  Limit Check Status of the given check limit.
  * LimitCheckStatus :
  * 0 the check is not fail
- * 1 the check if fail or not enabled
+ * 1 if the check failed or is disabled. MSRC and pre-range reflect
+ * the shared no-target indication, not separate failure causes.
  *
  * @return  VL53L0X_ERROR_NONE             Success
  * @return  VL53L0X_ERROR_INVALID_PARAMS   This error is
@@ -1123,7 +1129,10 @@ VL53L0X_API VL53L0X_Error VL53L0X_GetLimitCheckEnable(VL53L0X_DEV Dev,
  * @brief  Set a specific limit check value
  *
  * @par Function Description
- * This function set a specific limit check value.
+ * A nonzero hardware signal limit must be at least one Q9.7 step and
+ * below 512 MCPS (Q16.16 raw 512..33554431). Disable the final signal
+ * check via SetLimitCheckEnable. MSRC and pre-range share one threshold
+ * which can be programmed through either ID even while disabled.
  * The limit check is identified with the LimitCheckId.
  *
  * @note This function Access to the device

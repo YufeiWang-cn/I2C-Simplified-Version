@@ -162,6 +162,8 @@ import_files -force -norecurse $wrapper_file
 
 puts "Select ${design_name}_wrapper as top. Verify clock and reset constraints."
 puts "Generate and program this design's bitstream. In Hardware Manager, run:"
+puts "First confirm exclusive access to hw_axi_1 and an idle I2C controller."
+puts {reset_hw_axi [get_hw_axis hw_axi_1]}
 puts [list source -notrace $hw_test_file]
 puts [list i2c_wyf_hw_test $base hw_axi_1]
 

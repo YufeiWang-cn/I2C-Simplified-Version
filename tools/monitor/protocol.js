@@ -40,6 +40,17 @@ function stopsProgram(frame) {
         frame.stage === "filter configuration");
 }
 
+// Calibration prints a target line and a profile instead of a sampling
+// header. Recognize those boundaries without adding synthetic CSV events.
+function calibrationStatus(line) {
+    const target = /^(White|Grey) target at ([1-9]\d{0,3}) mm\. Keep still\.$/.exec(line);
+    if (target && +target[2] <= 2000)
+        return {kind: target[1] === "White" ? "offset" : "xtalk", mm: +target[2]};
+    if (/^#define WYF_PROFILE \{ \d+, [01], -?\d+, \d+ \}$/.test(line))
+        return {kind: "complete"};
+    return null;
+}
+
 // The firmware reports samples and sensor state changes on separate lines.
 function parseFrame(line) {
     let m = /^([01]),(\d{1,5}),(\d{1,5})$/.exec(line);
@@ -134,4 +145,4 @@ function toCsv(rows) {
     });
     return [header, ...lines].join("\r\n") + "\r\n";
 }
-if (typeof module !== "undefined") module.exports = {lineStream, parseFrame, createRecording, toCsv};
+if (typeof module !== "undefined") module.exports = {lineStream, calibrationStatus, parseFrame, createRecording, toCsv};

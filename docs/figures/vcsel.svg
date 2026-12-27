@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="612" viewBox="0 0 1200 612" role="img" aria-labelledby="title desc">
+  <title id="title">VL53L0X 激光脉冲周期切换的两种结果</title>
+  <desc id="desc">在 33 毫秒预算下，先检查新周期下的全部测量步骤。可表示的设置写入后做一次相位校准。无法留出最终测距时钟时，在写入之前返回参数错误。两例均使用寄存器模型。</desc>
+  <style>
+    text{font:20px "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#173554}
+    .head{font-size:33px;font-weight:700}.tag{font-weight:700;fill:#536d88;font-size:18px}
+    .title{font-size:24px;font-weight:700}.note{font-size:18px;fill:#486581}
+    .number{font:700 29px Consolas,monospace}.ok{fill:#006b64}.bad{fill:#9d4013}
+    .strong{font-weight:700}.white{fill:white;font-weight:700}
+    .arrow{stroke:#6f8dab;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+  <rect width="1200" height="612" rx="24" fill="#f3f7fc"/>
+  <text x="44" y="58" class="head">切换激光脉冲周期前，先核算测量预算</text>
+  <text x="1156" y="53" class="tag" text-anchor="end">VL53L0X　/　寄存器模型</text>
+  <rect x="44" y="87" width="1112" height="74" rx="15" fill="#153d64"/>
+  <g text-anchor="middle">
+    <text x="203" y="132" class="white">请求总预算 33 000 µs</text>
+    <text x="572" y="132" class="white">按目标周期重新计算时钟数</text>
+    <text x="971" y="132" class="white">最终测距还有可用时钟吗？</text>
+  </g>
+  <path class="arrow" d="M337 125h55m-10 -9 10 9 -10 9M752 125h51m-10 -9 10 9 -10 9"/>
+  <rect x="44" y="186" width="542" height="335" rx="17" fill="#fff" stroke="#bfded9" stroke-width="2"/>
+  <rect x="614" y="186" width="542" height="335" rx="17" fill="#fff" stroke="#ecd5be" stroke-width="2"/>
+  <g transform="translate(71 223)">
+    <circle cx="15" cy="-6" r="15" fill="#007d73"/>
+    <path d="M8 -6l5 5 9 -10" fill="none" stroke="#fff" stroke-width="3"/>
+    <text x="44" y="2" class="title ok">可用　写入并完成相位校准</text>
+    <text x="0" y="46" class="note">预测距 12 PCLK　·　请求 23 360 µs</text>
+    <text x="0" y="89" class="strong">最终测距周期</text>
+    <text x="483" y="89" text-anchor="end" class="number ok">8 → 12 PCLK</text>
+    <path d="M0 113H487" stroke="#d3e2e8"/>
+    <text x="0" y="150">寄存器 0x70</text><text x="483" y="150" text-anchor="end">0x03 → 0x05</text>
+    <text x="0" y="189">最终测距有效时长</text><text x="483" y="189" text-anchor="end">61 → 92 µs</text>
+    <rect x="-4" y="215" width="496" height="59" rx="11" fill="#dcf5ee"/>
+    <text x="244" y="252" text-anchor="middle" class="ok strong">返回 0　·　相位校准 1 次</text>
+  </g>
+  <g transform="translate(641 223)">
+    <circle cx="15" cy="-6" r="15" fill="#b4531d"/>
+    <path d="M8 -6h14" fill="none" stroke="#fff" stroke-width="3"/>
+    <text x="44" y="2" class="title bad">不可用　保留原设置</text>
+    <text x="0" y="46" class="note">最终测距 8 PCLK　·　预测距请求 23 410 µs</text>
+    <text x="0" y="89" class="strong">预测距周期请求</text>
+    <text x="483" y="89" text-anchor="end" class="number bad">14 → 18 PCLK</text>
+    <path d="M0 113H487" stroke="#d3e2e8"/>
+    <text x="0" y="150">寄存器 0x50</text><text x="483" y="150" text-anchor="end">保持 0x06</text>
+    <text x="0" y="189">预测距与总超时编码</text><text x="483" y="189" text-anchor="end">0x01DB / 0x01DC</text>
+    <rect x="-4" y="215" width="496" height="59" rx="11" fill="#fff0df"/>
+    <text x="244" y="252" text-anchor="middle" class="bad strong">返回 −4　·　写入 0 次</text>
+  </g>
+  <text x="45" y="562" class="strong">两组独立输入</text>
+  <text x="210" y="562" class="note">PCLK 表示激光脉冲周期的时钟单位。以上边界仅适用于图中测试配置。</text>
+  <text x="45" y="592" class="note">若写入中途发生通信错误，部分寄存器可能已经改变。请复位传感器并重新初始化。</text>
+</svg>

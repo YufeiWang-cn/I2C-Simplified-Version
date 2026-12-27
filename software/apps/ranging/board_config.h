@@ -1,6 +1,8 @@
 #ifndef WYF_BOARD_CONFIG_H
 #define WYF_BOARD_CONFIG_H
 
+#include <stdint.h>
+
 /* Change only for a controlled calibration run. Always cold boot the sensor. */
 #define WYF_RANGE  0
 #define WYF_OFFSET 1
@@ -10,9 +12,6 @@
 #define WYF_MODE WYF_RANGE
 #endif
 
-/* A misspelled identifier evaluates to 0 in #if, accidentally selecting
- * ranging. Require the selected mode to be a C integer constant as well. */
-enum { WYF_SELECTED_MODE = WYF_MODE };
 #ifndef WYF_OFFSET_MM
 #define WYF_OFFSET_MM 100
 #endif
@@ -50,33 +49,39 @@ enum { WYF_SELECTED_MODE = WYF_MODE };
 /* Paste the single #define WYF_PROFILE line printed by the calibration run
  * below. Replace it after crosstalk calibration. Never share between units. */
 
+/* Only mode selection needs #if. The preprocessor treats C enum names as
+ * zero, so prove that its branch matches the C expression before building.
+ * Validate the other settings in C, before narrowing or scaling. File-scope
+ * array bounds are compile-time assertions on C99 toolchains. OR with zero
+ * requires integer operands, so a float cannot silently lose its fraction. */
+enum { WYF_SELECTED_MODE = (WYF_MODE) };
+#define WYF_CHECK_MODE(branch) \
+    typedef char WYF_MODE_mismatch[(WYF_SELECTED_MODE == (branch)) ? 1 : -1]
+#define WYF_CHECK_RANGE(name, low, high) \
+    typedef char name##_out_of_range[ \
+        ((uintmax_t)((name) | 0) - (low) <= (high) - (low)) ? 1 : -1]
+
 #if (WYF_MODE) == WYF_XTALK
+WYF_CHECK_MODE(WYF_XTALK);
 #ifndef WYF_PROFILE
 #error "Run offset calibration and supply WYF_PROFILE first"
 #endif
-#if (WYF_XTALK_MM) <= 0 || (WYF_XTALK_MM) > 2000
-#error "Set WYF_XTALK_MM to the measured grey target distance"
-#endif
+WYF_CHECK_RANGE(WYF_XTALK_MM, 1, 2000);
 #elif (WYF_MODE) == WYF_OFFSET
-#if (WYF_OFFSET_MM) <= 0 || (WYF_OFFSET_MM) > 2000
-#error "Invalid white target distance"
-#endif
+WYF_CHECK_MODE(WYF_OFFSET);
+WYF_CHECK_RANGE(WYF_OFFSET_MM, 1, 2000);
 #elif (WYF_MODE) == WYF_RANGE
-#if (WYF_SAMPLE_GAP_MS) < 0 || (WYF_SAMPLE_GAP_MS) > 4294967
-#error "WYF_SAMPLE_GAP_MS does not fit a 32-bit microsecond delay"
-#endif
-#if (WYF_FILTER_WINDOW) < 1 || (WYF_FILTER_WINDOW) > 15
-#error "WYF_FILTER_WINDOW must be in [1, 15]"
-#endif
-#if (WYF_EMA_PERMILLE) < 1 || (WYF_EMA_PERMILLE) > 1000
-#error "WYF_EMA_PERMILLE must be in [1, 1000]"
-#endif
-#if (WYF_KALMAN_Q_MM2) < 1 || (WYF_KALMAN_Q_MM2) > 65535 || \
-    (WYF_KALMAN_R_MM2) < 1 || (WYF_KALMAN_R_MM2) > 65535
-#error "Kalman variances must be in [1, 65535] square millimeters"
-#endif
+WYF_CHECK_MODE(WYF_RANGE);
+WYF_CHECK_RANGE(WYF_SAMPLE_GAP_MS, 0, UINT32_MAX / 1000U);
+WYF_CHECK_RANGE(WYF_FILTER_WINDOW, 1, 15);
+WYF_CHECK_RANGE(WYF_EMA_PERMILLE, 1, 1000);
+WYF_CHECK_RANGE(WYF_KALMAN_Q_MM2, 1, 65535);
+WYF_CHECK_RANGE(WYF_KALMAN_R_MM2, 1, 65535);
 #else
 #error "Unknown WYF_MODE"
 #endif
+
+#undef WYF_CHECK_RANGE
+#undef WYF_CHECK_MODE
 
 #endif

@@ -442,6 +442,59 @@ async function testRestartChannels(page) {
     await page.waitForSelector("[data-type=offline]");
 }
 
+async function testCalibrationSwitch(page) {
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=live]");
+    const dual = "sensor=0 ready ID=0xEE recovered=0\r\nsensor=1 ready ID=0xEE recovered=0\r\n" +
+        "sensor,raw_mm,filtered_mm\r\n0,100,100\r\n1,200,200\r\n";
+    await receive(page, dual, "#raw", "100");
+    await page.selectOption("#channel", "1");
+    await page.click("#freeze");
+    await page.evaluate(() => {
+        window.emitChunk("White target at 100 mm. Keep ");
+        window.emitChunk("still.\r\n");
+    });
+    await page.waitForSelector("#calibration");
+    assert.match(await page.textContent("#calibration"), /白靶偏移校准中.*100 mm/s);
+    assert.equal(await page.textContent("#count"), "1");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.getAttribute("#freeze", "aria-pressed"), "true");
+    await page.selectOption("#channel", "0");
+    assert.equal(await page.textContent("#filtered"), "—");
+    assert.match(await page.textContent("#note"), /历史记录/);
+    await receive(page, "#define WYF_PROFILE { 7, 0, 500, 0 }\r\n", "#calibration-title", "校准完成");
+    assert.equal(await page.textContent("#raw"), "—");
+    await receive(page, "0,111,111\r\n1,222,222\r\n", "#raw", "111");
+    assert(await page.isHidden("#calibration"));
+    assert.deepEqual(await page.evaluate(() => window.paths.slice(-2)), ["MM", "MM"]);
+    assert.deepEqual(await exportCsv(page, "vl53l0x-samples.csv"), [
+        eventHeader, ",0,,,,ready,,,,0", ",1,,,,ready,,,,0", "1,0,100,100,0,,,,,", "2,1,200,200,0,,,,,",
+        "3,0,111,111,0,resume,,,,", "4,1,222,222,0,resume,,,,"
+    ]);
+
+    // The target or the final profile alone must retire stale readings.
+    await page.evaluate(() => window.emitChunk("sensor=1 failed at filter configuration\n"));
+    await page.waitForSelector("#alert");
+    await receive(page, "Grey target at 600 mm. Keep still.\r\n", "#calibration-title", "灰靶串扰校准中");
+    assert(await page.isHidden("#alert"));
+    await page.click("#reset");
+    assert(await page.isVisible("#calibration"));
+    assert(await page.isDisabled("#save"));
+    await page.evaluate(() => window.emitChunk("sensor=0 failed at xtalk target (rc=-16, ST=-6)\r\n"));
+    await page.waitForSelector("#note[data-state=failed]");
+    assert.match(await page.textContent("#note"), /xtalk target/);
+    assert(await page.isHidden("#calibration"));
+    await receive(page, dual, "#raw", "100");
+    await page.evaluate(() => window.emitChunk("#define WYF_PROFILE { 7, 0, -250, 1093 }\r\n"));
+    await page.waitForSelector("#calibration");
+    assert.equal(await page.textContent("#raw"), "—");
+    assert.equal(await page.textContent("#calibration-title"), "校准完成");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= 378));
+    await page.click("#connect");
+    await page.waitForSelector("[data-type=offline]");
+    assert(await page.isHidden("#calibration"));
+}
+
 async function testFirmwareTrace(page, filename) {
     await page.selectOption("#channel", "0");
     const trace = fs.readFileSync(filename, "ascii");
@@ -494,9 +547,10 @@ async function main() {
         await testEmptyChannel(page);
         await testStartupFaults(page);
         await testRestartChannels(page);
+        await testCalibrationSwitch(page);
         if (process.argv[2]) await testFirmwareTrace(page, process.argv[2]);
         assert.deepEqual(errors, []);
-        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, reconnect");
+        console.log("PASS browser: demo, pause, CSV, phone width, serial reset, chart gaps, sensor recovery, empty channel, startup faults, mixed errors, channel restarts, calibration switches, reconnect");
     } finally {
         await browser.close();
     }

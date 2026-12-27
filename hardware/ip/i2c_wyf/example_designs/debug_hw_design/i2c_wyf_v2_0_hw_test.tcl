@@ -1,4 +1,5 @@
-# Source this file in Hardware Manager, then call i2c_wyf_hw_test with
+# In Hardware Manager, take exclusive access and reset the JTAG AXI master
+# as shown by design.tcl. Source this file, then call i2c_wyf_hw_test with
 # the byte base address printed by design.tcl. Only TX0 is written.
 namespace eval i2c_wyf_debug {
     proc word {raw} {
@@ -21,21 +22,11 @@ namespace eval i2c_wyf_debug {
         return -options $options $result
     }
 
-    # Never use -quiet for a transaction we own: it can hide lookup errors.
-    # A missing object is expected only after an attempted deletion.
-    proc lookup {name {previous ""}} {
-        set txn [get_hw_axi_txns $name]
-        if {$previous ne "" && ![llength $txn]} {return ""}
-        if {[llength $txn] != 1} {error "Expected one AXI transaction: $name"}
-        if {$previous ne "" && $txn ne $previous} {
-            error "AXI transaction changed during cleanup: $name"
-        }
-        return $txn
-    }
-
     proc access {master address {data ""}} {
         # Create a unique transaction, then dispose only of that transaction.
-        set name wyf_[pid]_[clock clicks]
+        # Restoration must use a fresh name even on a coarse clock.
+        variable serial
+        set name wyf_[pid]_[clock clicks]_[incr serial]
         if {[llength [get_hw_axi_txns -quiet $name]]} {
             error "AXI transaction name already in use: $name"
         }
@@ -53,25 +44,28 @@ namespace eval i2c_wyf_debug {
             report_failure "Transaction $name may remain: ownership unknown, no deletion attempted" \
                 {} $code $result $options
         }
-        set txn ""
+        # Resolve the created name exactly once. Never infer ownership
+        # from a later lookup after an ambiguous or failed operation.
+        set created $result
         set code [catch {
-            set txn [lookup $name]
+            set txn [get_hw_axi_txns $name]
+            if {[llength $txn] != 1 || [lindex $txn 0] ne $created} {
+                error "Expected one AXI transaction matching creation: $name"
+            }
+        } result options]
+        if {$code} {
+            report_failure "Transaction $name may remain: ownership unknown, no deletion attempted" \
+                {} $code $result $options
+        }
+        set code [catch {
             run_hw_axi $txn
             if {$data eq ""} {word [get_property DATA $txn]}
         } result options]
-        # Retry cleanup once. A failed delete can already have removed the
-        # object. Never repeat the bus operation or delete a replacement.
-        if {[catch {
-            if {$txn eq ""} {set txn [lookup $name]}
-            delete_hw_axi_txn $txn
-        } reason cleanup_options]} {
+        # An error can be reported after removal. A same-name object
+        # found on retry could belong to someone else. Never delete twice.
+        if {[catch {delete_hw_axi_txn $txn} reason cleanup_options]} {
             set detail "AXI transaction cleanup failed for $name: $reason"
-            if {[catch {
-                set current [lookup $name $txn]
-                if {$current ne ""} {delete_hw_axi_txn $current}
-            } retry]} {
-                append detail "\nTransaction $name may remain: $retry"
-            }
+            append detail "\nTransaction $name may remain: check ownership in Hardware Manager"
             report_failure $detail $cleanup_options $code $result $options
         }
         if {$code} {return -options $options $result}
@@ -98,6 +92,17 @@ proc i2c_wyf_hw_test {base {master_name hw_axi_1}} {
     # fault made the two snapshots agree. Neither word should equal TX0.
     set patterns {ABCD1234 5432EDCB}
     if {$saved in $patterns} {set patterns {A55AA55A 5AA55AA5}}
+    # The five masks encode each bit position (0..31) in binary.
+    # A bit that always follows another must differ in at least one read.
+    # Invert an entire mask if necessary so even a dropped final restore
+    # is observable when the original TX0 word happens to be a mask.
+    foreach mask {AAAAAAAA CCCCCCCC F0F0F0F0 FF00FF00 FFFF0000} {
+        if {$mask eq $saved} {
+            scan $mask %x bits
+            set mask [format %08X [expr {$bits ^ 0xffffffff}]]
+        }
+        lappend patterns $mask
+    }
     set code [catch {
         foreach expected $patterns {
             i2c_wyf_debug::access $master $addr $expected

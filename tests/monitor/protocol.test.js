@@ -1,6 +1,13 @@
 "use strict";
 const assert = require("node:assert/strict");
-const {createRecording, lineStream, parseFrame, toCsv} = require("../../tools/monitor/protocol.js");
+const {createRecording, calibrationStatus, lineStream, parseFrame, toCsv} = require("../../tools/monitor/protocol.js");
+assert.deepEqual(calibrationStatus("White target at 100 mm. Keep still."), {kind:"offset", mm:100});
+assert.deepEqual(calibrationStatus("Grey target at 2000 mm. Keep still."), {kind:"xtalk", mm:2000});
+assert.deepEqual(calibrationStatus("#define WYF_PROFILE { 7, 0, -500, 1093 }"), {kind:"complete"});
+for (const text of ["White target at 0 mm. Keep still.", "Grey target at 2001 mm. Keep still.",
+                    "White target at 100 mm.", "#define WYF_PROFILE { 1, 0, bad, 20 }", "WYF_PROFILE"])
+    assert.equal(calibrationStatus(text), null);
+
 const rows = [];
 const feed = lineStream(line => rows.push(parseFrame(line)));
 feed("0,298,");

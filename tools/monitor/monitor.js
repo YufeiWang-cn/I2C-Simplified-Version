@@ -11,6 +11,7 @@ let selectFirst = false;
 let stopDemo = null;
 let session = null;
 let startupFailure = null;
+let calibration = null;
 const startupChannels = new Set();
 
 function mode(label, type) {
@@ -50,8 +51,13 @@ function updateNote() {
     const source = $("mode").dataset.type;
     const note = $("note");
     updateAlert(id, source);
+    $("calibration").hidden = source !== "live" || !calibration;
     note.dataset.state = source === "offline" ? "" : sensor?.state ?? "";
     if (source === "offline") note.textContent = messages[messages.length - 1];
+    else if (calibration) {
+        note.dataset.state = "calibration";
+        note.textContent = "曲线与计数为历史记录，等待测距程序重新启动。";
+    }
     else if (sensor?.state === "failed") note.textContent = `传感器 ${id} 已停止 · ${sensor.line}`;
     else if (startupFailure) {
         note.dataset.state = "failed";
@@ -87,7 +93,26 @@ function setSensorState(id, sensor) {
     }
 }
 
+function showCalibration(status) {
+    startupFailure = null;
+    startupChannels.clear();
+    recording.beginRun();
+    sensorStates.forEach((_, id) => setSensorState(id, {state: "waiting"}));
+    calibration = status;
+    const complete = status.kind === "complete";
+    const target = status.kind === "offset" ? "白靶偏移" : "灰靶串扰";
+    $("calibration-title").textContent = complete ? "校准完成" : target + "校准中";
+    $("calibration-detail").textContent = complete
+        ? "设备已输出 WYF_PROFILE。请保存参数，按校准流程重新编译并运行程序。"
+        : `目标距离 ${status.mm} mm。请保持标靶和传感器静止，等待设备输出校准结果。`;
+}
+
 function accept(line) {
+    const status = calibrationStatus(line);
+    if (status) {
+        showCalibration(status);
+        return log(line);
+    }
     // ranging/main.c emits startup results in sensor order, then this
     // header if at least one sensor started. A lone ready or runtime
     // failure without a header must not erase the other sensor's data.
@@ -101,6 +126,7 @@ function accept(line) {
     }
     const sample = recording.add(parseFrame(line));
     if (!sample) return log(line);
+    calibration = null;
     $("save").disabled = false;
     if (stopsProgram(sample)) {
         startupFailure = sample;
@@ -180,6 +206,7 @@ function pause(value) {
 function reset() {
     session?.discardPartial();
     if (!session) {
+        calibration = null;
         startupFailure = null;
         startupChannels.clear();
         sensorStates.forEach((_, id) => setSensorState(id, null));

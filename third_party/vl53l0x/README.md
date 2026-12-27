@@ -7,7 +7,7 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 ## Local changes
 
 - Normalize text to UTF-8, LF and remove trailing whitespace.
-- In `vl53l0x_api.c`, propagate startup and timing-budget errors, bound reset polling, and honor the final read of both the start bit and the interrupt status. Keep timeout conversions in 64 bits until rounding is complete. A failed request still returns an error after a successful rollback.
+- In `vl53l0x_api.c`, propagate startup and timing-budget errors, bound reset polling, and honor the final read of both the start bit and the interrupt status. Keep timeout conversions in 64 bits until rounding is complete. Reject an invalid period or timeout before writing the new settings. After a phase timeout, stop calibration and attempt to restore the active sequence without masking the original error.
 - In `vl53l0x_api_core.c`, use the current hardware status in the sigma estimator. Widen fixed-point signal, ambient and crosstalk conversions to avoid wraparound, including at the former 65.536 MCPS boundary.
 - In `vl53l0x_api_calibration.c`, accept an exact reference rate both at the first trial and after adding SPADs. Use wider distance sums and fixed-point intermediates, signed offset subtraction and the quality check below.
 
@@ -16,14 +16,18 @@ Copyright © 2016, STMicroelectronics International N.V. The [BSD-3-Clause notic
 - During `StaticInit`, the factory count must be 1–12 for non-aperture SPADs or 1–32 for aperture SPADs. An invalid count returns `VL53L0X_ERROR_REF_SPAD_INIT`. Trying to run reference measurements here would use timing values that have yet to be loaded. The later SPAD search starts at three and rejects a missing reference signal.
 - On a cache miss, readback counts only the 44 usable bits in the six-byte map. The first enabled SPAD determines the group. Bits 0–11 are non-aperture and bits 12–43 are aperture. The spare upper nibble of the last byte is ignored during selection and readback.
 - The timing code checks VCSEL decoding, shift bounds and 16-bit macro-clock counts before arithmetic. The combined final timeout must exceed the enabled pre-range timeout. Invalid timing, including a zero integration time in the sigma estimator, returns `VL53L0X_ERROR_INVALID_PARAMS` through the ST API. An I²C read error takes precedence over decoding the register.
-- A single budget query decodes the actual durations and refreshes the Sigma inputs. The driver also decodes a proposed final timeout before accepting it. If quantization would leave zero final clocks, it rejects the request. The [timing example](../../docs/figures/timing-budget.svg) shows how two requests yield the same integration times.
+- A single budget query decodes the actual durations and refreshes the Sigma inputs. The driver also decodes a proposed final timeout before accepting it. If quantization would leave zero final clocks, it rejects the request before writing any timing registers. The [timing example](../../docs/figures/timing-budget.svg) shows how two requests yield the same integration times.
 - A parameter snapshot preserves a request that matches the current encoding. In the model the minimum request of 20000 µs reads back as 19981 µs. With the final step disabled, a single query reports the active steps' overhead while the snapshot keeps the pending budget. Enabling the final step validates the pending budget first.
 - In timed continuous mode, an oscillator calibration value of zero means the timer stores milliseconds directly. Otherwise the setter multiplies by the calibration value in 64 bits and rejects a result above `UINT32_MAX`. The getter divides by the same factor.
 
+- Calculate the full sequence with the proposed VCSEL period before updating the device. A valid change includes phase calibration. Preserve the active sequence when the hardware was reconfigured outside the API. A direct final timeout request updates the budget and requires an enabled final step and at least 20000 µs in total. See the [period change examples](../../docs/figures/vcsel.svg) and [timing tests](../../tests/firmware/test_timing.c).
+- Use a 64-bit intermediate for the signal rate times pulse duration, including rounding and multiplication by 12 before the integer square root. With a 200 ms budget the old product could wrap even for a valid Q9.7 register value.
+
 ## Parameter writes
 
-- Before any batch write, check the enabled hardware crosstalk rate, scaled timer and requested budget for the target sequence. A later bus error can leave partially written settings. Reset and reinitialize the device in that case.
+- Before any batch write, check the signal thresholds, enabled hardware crosstalk rate, scaled timer and requested budget for the target sequence. A later bus error can leave partially written settings. Reset and reinitialize the device in that case.
 - Read the MSRC and pre-range switches from bits 1 and 4 of `0x60`. Both use active-low enables and share a signal threshold. [Parameter tests](../../tests/firmware/test_parameters.c) cover all 256 control bytes, independent toggles and whole-page round trips.
+- Program the shared threshold once, even with both switches off. Both entries must have the same Q9.7 encoding. Nonzero hardware limits must fit Q9.7 and cover at least one step. The enabled final signal check requires a nonzero threshold. Disable it explicitly through its switch. MSRC and pre-range report the common no-target indication or a disabled check. [Limit tests](../../tests/firmware/test_limits.c) change the register between capture and restore, and cover contradictory inputs, invalid limits, status and long-budget Sigma.
 
 ## Offset resolution
 
